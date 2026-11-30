@@ -74,8 +74,11 @@ assert(presets.migrateConfig({ limitDB: null }).limitDB === presets.DEFAULT_CONF
   assert(missing.length === 0, `all used i18n keys exist in en (missing: ${missing.join(', ') || 'none'})`);
 }
 
-function loadWorkerScripts() {
+function loadWorkerScripts({ offscreenTabId = null } = {}) {
   const captureCalls = [];
+  // What the offscreen document really processes (survives "worker restarts" between sandboxes).
+  const offscreen = { tabId: offscreenTabId };
+  const hangingTabs = new Set(); // content scripts that never answer (alert() open, hung renderer)
   const chrome = {
     storage: {
       local: {
@@ -104,12 +107,15 @@ function loadWorkerScripts() {
       pushed: [],
       sendMessage(tabId, msg, cb) {
         this.pushed.push({ tabId, msg });
+        if (hangingTabs.has(tabId)) return new Promise(() => {});
         if (typeof cb === 'function') cb({});
         return Promise.resolve({});
       },
-      onRemoved: { addListener() {} },
+      removedListeners: [],
+      updatedListeners: [],
+      onRemoved: { addListener(fn) { chrome.tabs.removedListeners.push(fn); } },
       onActivated: { addListener() {} },
-      onUpdated: { addListener() {} }
+      onUpdated: { addListener(fn) { chrome.tabs.updatedListeners.push(fn); } }
     },
     i18n: { getMessage: k => k },
     action: {
@@ -121,10 +127,17 @@ function loadWorkerScripts() {
     },
     runtime: {
       listeners: [],
+      connectListeners: [],
       onMessage: { addListener(fn) { chrome.runtime.listeners.push(fn); } },
+      onConnect: { addListener(fn) { chrome.runtime.connectListeners.push(fn); } },
       onInstalled: { addListener() {} },
       onStartup: { addListener() {} },
-      async sendMessage(msg) { captureCalls.push(msg); },
+      async sendMessage(msg) {
+        captureCalls.push(msg);
+        if (msg.type === 'start-capture') offscreen.tabId = msg.tabId;
+        if (msg.type === 'stop-capture' && (msg.tabId == null || msg.tabId === offscreen.tabId)) offscreen.tabId = null;
+        return { success: true, tabId: offscreen.tabId };
+      },
       async getContexts() { return [{ contextType: 'OFFSCREEN_DOCUMENT' }]; }
     },
     tabCapture: {
@@ -159,6 +172,7 @@ function loadWorkerScripts() {
     parseFloat,
     Date,
     setTimeout,
+    clearTimeout,
     importScripts() {} // main.js deps are run explicitly below
   };
   sandbox.self = sandbox;
@@ -173,13 +187,17 @@ function loadWorkerScripts() {
   run('background/storage.js', '\n;self.__storage = { getTabConfig, setTabConfig, tabHost, getDomainConfigs };');
   run(
     'background/capture.js',
-    '\n;self.__capture = { pickHqOwner, rebalanceCaptures, applyConfigToTab, get activeCaptures() { return activeCaptures; }, badgeFor, applyBadge };'
+    '\n;self.__capture = { pickHqOwner, rebalanceCaptures, applyConfigToTab, get activeCaptures() { return activeCaptures; }, captureBlocked, badgeFor, applyBadge, captureStateReady, isMetered };'
   );
 
-  return { sandbox, chrome, captureCalls };
+  return { sandbox, chrome, captureCalls, offscreen, hangingTabs };
 }
 
-const { sandbox, chrome, captureCalls } = loadWorkerScripts();
+/** Resolves the promise's value, or 'TIMEOUT' if it takes longer than ms. */
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('TIMEOUT'), ms))]);
+
+const { sandbox, chrome, captureCalls, offscreen, hangingTabs } = loadWorkerScripts();
+await sandbox.__capture.captureStateReady;
 assert(!!sandbox.__storage?.getTabConfig, 'getTabConfig wired');
 assert(!!sandbox.__capture?.pickHqOwner, 'pickHqOwner wired');
 assert(!!sandbox.DLPresets?.wantsCapture, 'DLPresets on SW self');
@@ -242,9 +260,37 @@ assert(
 );
 assert(chrome.action.badges.get(2) === 'HQ', `badge HQ on tab 2 after user action (got "${chrome.action.badges.get(2)}")`);
 
+// Forced claim that can't start (no invocation on that page): the current owner keeps Best
+// quality. The old code released it first and left no tab with HQ at all.
+const realGetStreamId = chrome.tabCapture.getMediaStreamId;
+chrome.tabCapture.getMediaStreamId = async ({ targetTabId }) => {
+  if (targetTabId === 1) throw new Error('Extension has not been invoked for the current page');
+  return realGetStreamId.call(chrome.tabCapture, { targetTabId });
+};
+await sandbox.__capture.rebalanceCaptures(1, { force: true });
+assert(sandbox.__capture.activeCaptures.has(2) && offscreen.tabId === 2,
+  'failed forced claim keeps Best quality on the current owner');
+assert(sandbox.__capture.captureBlocked.has(1), 'failed tab is remembered as blocked');
+assert(await sandbox.__capture.pickHqOwner(null) === 2, 'passive pick keeps the owner');
+chrome.tabCapture.getMediaStreamId = realGetStreamId;
+
+// Unresponsive tab (alert() open): rebalances must still finish. They used to wait forever on
+// its content script, and every later Best quality change queued behind it.
+chrome.tabs._tabs.set(9, { id: 9, url: 'https://hung.example/', active: false, audible: false });
+hangingTabs.add(9);
+const unblocked = await within(sandbox.__capture.rebalanceCaptures(3, { force: true, refreshAll: true }), 3000);
+assert(unblocked !== 'TIMEOUT' && sandbox.__capture.activeCaptures.has(3),
+  'a tab that never answers does not block a forced Best quality claim');
+const afterHung = await within(sandbox.__capture.rebalanceCaptures(2, { force: true }), 3000);
+assert(afterHung !== 'TIMEOUT' && sandbox.__capture.activeCaptures.has(2), 'the queue keeps working after it');
+hangingTabs.delete(9);
+chrome.tabs._tabs.delete(9);
+
 const domainBefore = chrome.storage.local._data.domain_configs['youtube.com'].audioPath;
 chrome.tabCapture.getMediaStreamId = async () => { throw new Error('no gesture'); };
 sandbox.__capture.activeCaptures.clear();
+offscreen.tabId = null;
+sandbox.__capture.captureBlocked.clear();
 captureCalls.length = 0;
 await sandbox.__capture.rebalanceCaptures(2);
 assert(
@@ -303,6 +349,81 @@ await ask({ type: 'setConfig', tabId: 2, enabled: true, global: true, scenario: 
 await sandbox.cycleScenario(2);
 const afterCycle = await sandbox.__storage.getTabConfig(2);
 assert(afterCycle.scenario === 'balanced',`shortcut scenario cycle persists in global mode (got ${afterCycle.scenario})`);
+
+// --- Best quality survives SPA navigation; ended streams and closed tabs release it ---
+{
+  chrome.tabCapture.getMediaStreamId = realGetStreamId;
+  sandbox.__capture.captureBlocked.clear();
+  await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'capture', host: 'youtube.com' });
+  assert(sandbox.__capture.activeCaptures.has(2), 'setConfig claims Best quality on the tab');
+  // pushState (YouTube's next video) fires status 'loading' — verified in Edge. It used to stop HQ.
+  for (const fn of chrome.tabs.updatedListeners) await fn(2, { status: 'loading' });
+  assert(sandbox.__capture.activeCaptures.has(2) && offscreen.tabId === 2, 'SPA navigation keeps Best quality');
+
+  await ask({ type: 'capture-ended', tabId: 2 });
+  assert(!sandbox.__capture.activeCaptures.has(2), 'a stream that ended on its own clears the owner');
+
+  await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'capture', host: 'youtube.com' });
+  chrome.tabs._tabs.delete(2);
+  for (const fn of chrome.tabs.removedListeners) await fn(2);
+  assert(!sandbox.__capture.activeCaptures.has(2) && offscreen.tabId !== 2, 'closing the owner tab stops its capture');
+  chrome.tabs._tabs.set(2, { id: 2, url: 'https://www.youtube.com/watch?v=b', active: true, audible: false });
+}
+
+// --- Embedded players: only the top frame speaks for the tab's site ---
+{
+  chrome.tabs._tabs.set(6, { id: 6, url: '', active: false, audible: false });
+  await ask({ type: 'pageReady', host: 'youtube.com' }, { tab: { id: 6 }, frameId: 3 });
+  assert(!chrome.storage.local._data.tab_cfg_6, 'a subframe pageReady does not pin its site memory onto the tab');
+  const top = await ask({ type: 'pageReady', host: 'youtube.com' }, { tab: { id: 6 }, frameId: 0 });
+  assert(top.enabled === true && !!chrome.storage.local._data.tab_cfg_6, 'the top frame does');
+}
+
+// --- Metering only while someone looks ---
+{
+  const r1 = await ask({ type: 'updateDB', db: -12, gainDB: -3 }, { tab: { id: 3 }, frameId: 0 });
+  assert(r1?.metering === false, 'updateDB tells an unwatched source to stop metering');
+  const level = await ask({ type: 'getCurrentDB', tabId: 3 });
+  assert(level.db === -12, 'getCurrentDB returns the last level');
+  assert(sandbox.__capture.isMetered(3), 'polling getCurrentDB leases metering');
+  const portMsgs = [];
+  const port = {
+    name: 'meter:4',
+    postMessage: m => portMsgs.push(m),
+    onDisconnect: { addListener(fn) { port.disconnect = fn; } }
+  };
+  chrome.runtime.connectListeners.forEach(fn => fn(port));
+  assert(sandbox.__capture.isMetered(4), 'an open popup port meters its tab');
+  await new Promise(r => setTimeout(r, 20)); // applyMetering reads the tab config first
+  assert(chrome.tabs.pushed.some(p => p.tabId === 4 && p.msg.metering === true), 'the tab is told to start metering');
+  const r2 = await ask({ type: 'updateDB', db: null, gainDB: 0 }, { tab: { id: 4 }, frameId: 0 });
+  assert(r2?.metering === true && portMsgs.at(-1)?.db === -Infinity, 'levels reach the popup port; JSON null means silence');
+  port.disconnect();
+  assert(!sandbox.__capture.isMetered(4), 'closing the popup stops metering');
+}
+
+// --- Worker restart: the mirror is rebuilt from the offscreen document ---
+{
+  const restarted = loadWorkerScripts({ offscreenTabId: 1 });
+  restarted.chrome.tabs._tabs.set(1, { id: 1, url: 'https://a.example/', active: true, audible: true });
+  await restarted.sandbox.__capture.captureStateReady;
+  assert(restarted.sandbox.__capture.activeCaptures.has(1),
+    'a restarted worker knows which tab the offscreen document still captures');
+  const gone = loadWorkerScripts({ offscreenTabId: 77 });
+  await gone.sandbox.__capture.captureStateReady;
+  assert(gone.sandbox.__capture.activeCaptures.size === 0 && gone.offscreen.tabId === null,
+    'a capture of a tab that no longer exists is stopped');
+}
+
+// --- Safety net is really off when bypassed ---
+{
+  const node = () => ({ value: null });
+  const comp = { threshold: node(), knee: node(), ratio: node(), attack: node(), release: node() };
+  presets.applySafety(comp, false);
+  assert(comp.threshold.value === 0 && comp.ratio.value === 1, 'bypassed safety compressor is transparent');
+  presets.applySafety(comp, true);
+  assert(comp.threshold.value === presets.SAFETY_COMPRESSOR.threshold && comp.ratio.value === 20, 'live safety compressor limits');
+}
 
 // Popup ESM (stub DOM)
 globalThis.self = globalThis;
