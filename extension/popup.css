@@ -1016,8 +1016,21 @@
   .coachmark-step { font-size: 12px; font-weight: 700; color: var(--teal-ink); }
   .coachmark-text { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink); text-wrap: pretty; }
   .coachmark-intro .coachmark-text { font-weight: 650; font-size: 16px; color: #fff; }
-  .coachmark-next { align-self: flex-end; }
-  .coachmark-intro .coachmark-next { align-self: center; }
+  .coachmark-actions {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .coachmark-next { margin-inline-start: auto; }
+  .coachmark-skip { padding: 6px 2px; }
+  .coachmark-skip[hidden] { display: none; }
+  /* Intro: primary action first, skip as a quiet line under it (on the dark scrim). */
+  .coachmark-intro .coachmark-actions { flex-direction: column; justify-content: center; gap: 6px; }
+  .coachmark-intro .coachmark-next { order: -1; margin-inline-start: 0; }
+  .coachmark-intro .coachmark-skip { color: #fff; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+  .coachmark-intro .coachmark-skip:focus-visible { outline-color: #fff; }
   
   @keyframes pop {
     from { opacity: 0; transform: translateY(8px) scale(0.97); }

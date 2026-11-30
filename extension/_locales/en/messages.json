@@ -169,6 +169,8 @@
   },
   "coachmarkNext": { "message": "Next", "description": "Next tour step" },
   "coachmarkDone": { "message": "Got it", "description": "Done tour" },
+  "coachmarkSkip": { "message": "Skip tour", "description": "Leave the first-run tour now; it won't show again" },
+  "coachmarkTourLabel": { "message": "Quick tour", "description": "Accessible name of the first-run tour dialog" },
   "fullscreenHint": {
     "message": "Best quality is on — player fullscreen stays limited. Press F11 for true fullscreen, or switch to Fullscreen-friendly in Settings.",
     "description": "In-page fullscreen notice"
