@@ -1,5 +1,6 @@
 // Builds the store packages into dist/:
 //   decibel-limiter-<version>.zip          Chrome Web Store (JS minified with esbuild, never obfuscated)
+//   decibel-limiter-<version>-edge.zip     Microsoft Edge Add-ons (same Chromium package, its own upload)
 //   decibel-limiter-<version>-firefox.zip  Firefox Add-ons (unminified, so AMO needs no separate source upload)
 // Usage: npm run build            (npm run build -- --no-minify zips the Chromium sources as they are)
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -85,6 +86,8 @@ if (minify) {
   }
 }
 zipDir(staging, path.join(dist, `decibel-limiter-${version}.zip`));
+// Edge Add-ons takes the Chromium package as is; a separate file keeps each store upload explicit.
+zipDir(staging, path.join(dist, `decibel-limiter-${version}-edge.zip`));
 rmSync(staging, { recursive: true, force: true });
 
 // Firefox: the generated dist/firefox/ as is.
