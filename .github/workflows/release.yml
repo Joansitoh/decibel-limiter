@@ -1,6 +1,6 @@
 name: Release
 
-# Bumping "version" in extension/manifest.json on main publishes a GitHub release with both store packages.
+# Bumping "version" in extension/manifest.json on main publishes a GitHub release with every store package.
 # Nothing happens when a release for that version already exists.
 on:
   push:
@@ -69,6 +69,6 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "v$VERSION" \
-            "dist/decibel-limiter-$VERSION.zip#Chrome Web Store package" \
+            "dist/decibel-limiter-$VERSION.zip#Chrome Web Store package"             "dist/decibel-limiter-$VERSION-edge.zip#Microsoft Edge Add-ons package" \
             "dist/decibel-limiter-$VERSION-firefox.zip#Firefox Add-ons package" \
             --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md

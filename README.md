@@ -49,6 +49,7 @@ Good for headphones, late nights, shared spaces, autoplaying ads, and anyone who
 | Browser | Get it | Notes |
 |---|---|---|
 | Chrome, Edge, Brave, Opera, Vivaldi… (Chromium 116+) | [Chrome Web Store](https://chromewebstore.google.com/detail/decibel-limiter/jhdflfacjalpcajleapijmclnbilnjlh) | Both audio paths |
+| Microsoft Edge | Chrome Web Store link above (Edge installs Chrome Web Store extensions); an Edge Add-ons package ships with every [release](https://github.com/Joansitoh/decibel-limiter/releases) | Both audio paths |
 | Firefox 140+ | [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/decibel-limiter/) | Fullscreen-friendly path only: Firefox has no tab capture |
 
 To run the latest code from this repository, see [Development setup](CONTRIBUTING.md#development-setup). There is

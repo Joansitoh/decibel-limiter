@@ -189,7 +189,10 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
         }
       }
 
-      if (++this.blockCounter >= this.reportEveryNBlocks) {
+      // Metering only while a popup shows this tab (config.meter): reporting all the time kept
+      // ~40 messages/s per media element flowing through the page and the service worker, even
+      // for paused media.
+      if (this.config.meter && ++this.blockCounter >= this.reportEveryNBlocks) {
         this.blockCounter = 0;
         // Report the level of what actually reaches the listener (post-gain output),
         // not the raw input peak — that's what the popup's meter should reflect.

@@ -61,6 +61,7 @@ class Popup {
     this.domainSaved = false;
     this.captureActive = false;
     this.hqTabId = null;
+    this.hqBlocked = false;
     this.config = migrateConfig({});
     this.currentDB = null;
     this.currentGainDB = null;
@@ -86,12 +87,12 @@ class Popup {
     updateThemeButtons(this.elements);
     this.bindUIEvents();
     this.bindFader();
-    this.listenBackground();
     await this.identifyTab();
+    this.connectMeter();
     await this.loadConfig();
-    // Opening the popup invokes the extension on this tab, which is exactly what
-    // tabCapture needed when the SW tried HQ on its own (site memory, tab switch).
-    if (this.hqState() === 'unavailable') this.saveConfig();
+    // Opening the popup invokes the extension on this tab, which is exactly what tabCapture
+    // needed when the SW tried HQ on its own (site memory, tab switch) or failed before.
+    if (['unavailable', 'failed'].includes(this.hqState())) this.saveConfig();
     this.requestDB();
     this.startMeterLoop();
     playIntro(this.elements);
@@ -118,10 +119,11 @@ class Popup {
     };
   }
 
-  /** 'off' | 'active' (this tab) | 'elsewhere' (another tab really holds it) | 'unavailable' */
+  /** 'off' | 'active' (this tab) | 'failed' (couldn't start here) | 'elsewhere' (another tab really holds it) | 'unavailable' */
   hqState() {
     if (!wantsCapture(this.config)) return 'off';
     if (this.captureActive) return 'active';
+    if (this.hqBlocked) return 'failed';
     return this.hqTabId != null && this.hqTabId !== this.tabId ? 'elsewhere' : 'unavailable';
   }
 
@@ -129,6 +131,7 @@ class Popup {
   applyCaptureState(resp) {
     this.captureActive = !!resp.captureActive;
     this.hqTabId = resp.hqTabId ?? null;
+    this.hqBlocked = !!resp.hqBlocked;
   }
 
   statusArgs() {
@@ -292,7 +295,7 @@ class Popup {
       const prefersHq = this.config.audioPath !== 'element';
       // HQ preferred but not running here (another tab / unavailable): clicking claims or
       // retries HQ instead of switching it off.
-      const waiting = ['elsewhere', 'unavailable'].includes(this.hqState());
+      const waiting = ['elsewhere', 'unavailable', 'failed'].includes(this.hqState());
       this.config.audioPath = prefersHq && !waiting ? 'element' : 'capture';
       this.config.captureEnabled = wantsCapture(this.config);
       applyPathUI(el, this.config, this.hqState());
@@ -471,14 +474,31 @@ class Popup {
     bindFadeScrollbars();
   }
 
-  listenBackground() {
-    // Listen only — never sendResponse: the popup also sees content/offscreen traffic
-    // (pageReady, start-capture…) and answering first would hijack the SW's reply.
-    chrome.runtime.onMessage.addListener(msg => {
-      if (msg.type !== 'updateDB' || msg.tabId !== this.tabId) return;
-      if (typeof msg.db === 'number') this.currentDB = msg.db;
-      if (typeof msg.gainDB === 'number') this.currentGainDB = msg.gainDB;
+  /**
+   * Meter channel to the SW: while it is open the tab's sources report levels; once the popup
+   * closes they stop (they used to stream ~40 messages/s per media element all the time).
+   * The popup never registers runtime.onMessage, so it can't hijack anyone's replies.
+   */
+  connectMeter() {
+    let port;
+    try {
+      port = chrome.runtime.connect({ name: `meter:${this.tabId}` });
+    } catch (_) {
+      return;
+    }
+    port.onMessage.addListener(msg => this.applyLevel(msg));
+    // The SW restarted (or is updating): reconnect while this popup is open.
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      setTimeout(() => this.connectMeter(), 250);
     });
+  }
+
+  /** Levels arrive as JSON, where silence (-Infinity) becomes null. */
+  applyLevel(msg) {
+    if (!msg) return;
+    if ('db' in msg) this.currentDB = typeof msg.db === 'number' ? msg.db : -Infinity;
+    if (typeof msg.gainDB === 'number') this.currentGainDB = msg.gainDB;
   }
 
   async checkWhatsNew() {
@@ -512,8 +532,7 @@ class Popup {
   }
 
   async requestDB() {
-    const response = await requestCurrentDB(this.tabId);
-    if (typeof response?.db === 'number') this.currentDB = response.db;
+    this.applyLevel(await requestCurrentDB(this.tabId));
   }
 
   startMeterLoop() {

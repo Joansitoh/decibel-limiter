@@ -6,6 +6,44 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Best quality could get stuck on another tab: forcing it on the current tab did nothing. One tab that didn't
+  answer (an `alert()` or "Leave site?" dialog, a hung page, a page paused in DevTools) blocked every later Best
+  quality change until the browser restarted.
+- Moving to the next video on YouTube (or any single-page site) turned Best quality off, and it could then jump
+  to another tab on its own.
+- Forcing Best quality on a tab where it couldn't start took it away from the tab that had it, leaving no tab with
+  it. Now the current tab keeps it and the popup says "Best quality couldn't start here — tap to retry".
+- After the service worker restarted, the tab that still had Best quality showed "paused", was limited twice and
+  couldn't get Best quality back.
+- When a captured stream ended on its own, the extension kept showing HQ on that tab.
+- Fullscreen-friendly path: cross-origin media without CORS went silent, a page whose CSP blocks the limiter
+  worklet went silent, and media wired while audio playback wasn't allowed yet stayed silent until the next click.
+  Those are now left playing instead.
+- Embedded players (iframes) weren't protected on the Fullscreen-friendly path. Videos added later inside a
+  component's shadow DOM were missed.
+- "Off" wasn't fully off on the Fullscreen-friendly path: the −3 dBFS safety compressor kept working.
+- Changing settings while a tab is losing Best quality no longer leaves it unprotected for a moment: the element
+  path takes over before the capture is released.
+- Imported settings files are validated per site before they are saved.
+
+### Changed
+
+- Level metering only runs while the popup is open. Every protected media element used to send about 40 messages
+  per second to the extension, even while paused.
+- Fewer wake-ups and DOM scans across tabs: only a change of Best quality owner refreshes every tab.
+- The audio engine is created only on pages that actually play media.
+- After an extension update, pages opened before it keep the protection they had until they reload, instead of
+  failing quietly.
+- The "Rate" link opens Microsoft Edge Add-ons when the extension was installed from there.
+
+### Project
+
+- Releases include a Microsoft Edge Add-ons package (`decibel-limiter-<version>-edge.zip`).
+- Unit checks for the Best quality queue (unresponsive tabs, failed claims, worker restart, SPA navigation,
+  ended streams), subframe site memory, metering and the safety bypass.
+
 ## [1.5.2] - 2026-11-12
 
 ### Fixed

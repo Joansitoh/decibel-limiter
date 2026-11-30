@@ -15,12 +15,16 @@ const {
   wantsCapture,
   migrateConfig,
   hostFromUrl,
+  normalizeHost,
   applyScenario
 } = self.DLPresets;
 
-const currentDB = new Map();
-const currentGainDB = new Map();
+/** Latest meter reading per tab and source (frame or Best quality), merged on read. */
+const meterLevels = new Map();
 const lastPopupNotify = new Map();
+/** A source that stopped reporting this long ago no longer counts (its media paused or ended). */
+const METER_STALE_MS = 250;
+const POPUP_METER_INTERVAL_MS = 33;
 
 chrome.runtime.onInstalled.addListener(() => {
   pruneOrphanTabConfigs().catch(() => { });
@@ -57,6 +61,18 @@ function sanitizeIncoming(msg) {
   });
 }
 
+/** A settings file is untrusted: keep only well-formed site entries, normalized. */
+function sanitizeImportedDomains(domains) {
+  const out = {};
+  for (const [host, cfg] of Object.entries(domains)) {
+    const key = normalizeHost(host);
+    if (!key || key.length > 253 || !/^[a-z0-9.-]+$/.test(key) || !cfg || typeof cfg !== 'object') continue;
+    const { global: _g, captureEnabled: _c, ...rest } = migrateConfig(cfg);
+    out[key] = rest;
+  }
+  return out;
+}
+
 /** Popup/content view of a tab: effective config + host + runtime capture state. */
 async function tabState(tabId, cfg, hostHint = null) {
   const host = resolveHost(hostHint, null) || (tabId != null ? await tabHost(tabId) : null);
@@ -69,7 +85,10 @@ async function tabState(tabId, cfg, hostHint = null) {
     hqSupported: HQ_SUPPORTED,
     captureActive: tabId != null && activeCaptures.has(tabId),
     // Which tab really holds Best quality (null = none) — "on another tab" must not be a guess.
-    hqTabId: activeCaptures.keys().next().value ?? null
+    hqTabId: hqOwner(),
+    // Best quality failed to start here; the popup offers a retry instead of "on another tab".
+    hqBlocked: tabId != null && captureBlocked.has(tabId),
+    metering: tabId != null && isMetered(tabId)
   };
 }
 
@@ -107,6 +126,24 @@ async function cycleScenario(tabId) {
   await saveAndApply(tabId, applyScenario(cfg, next));
 }
 
+/** Loudest live source of a tab (several frames, or a frame + Best quality, may report). */
+function mergedLevel(tabId) {
+  const sources = meterLevels.get(tabId);
+  let db = -Infinity;
+  let gainDB = 0;
+  if (!sources) return { db, gainDB };
+  const now = Date.now();
+  for (const [key, s] of sources) {
+    if (now - s.at > METER_STALE_MS) {
+      sources.delete(key);
+      continue;
+    }
+    if (s.db > db) db = s.db;
+    if (s.gainDB < gainDB) gainDB = s.gainDB;
+  }
+  return { db, gainDB };
+}
+
 /** Message handlers: each returns the response (undefined = plain ack). */
 const handlers = {
   async getConfig(msg, tabId) {
@@ -114,9 +151,12 @@ const handlers = {
     return tabState(tabId, await resolveAndPin(tabId, msg.host), msg.host);
   },
 
-  async pageReady(msg, tabId) {
-    // Content script always knows its host; use that to restore domain memory immediately.
+  async pageReady(msg, tabId, sender) {
     if (tabId == null) return { success: false };
+    // Only the top frame speaks for the tab's site: an embedded player (youtube.com inside a
+    // news page) must not load or pin its own site memory onto the tab.
+    if (sender.frameId) return { success: true, ...(await tabState(tabId, await getTabConfig(tabId))) };
+    // Content script always knows its host; use that to restore domain memory immediately.
     const state = await tabState(tabId, await resolveAndPin(tabId, msg.host), msg.host);
     // Badge + capture/element after responding (avoid racing the content getConfig path)
     setTimeout(() => applyConfigToTab(tabId, { force: false })
@@ -128,8 +168,9 @@ const handlers = {
     if (tabId == null) return { success: false };
     const nextConfig = sanitizeIncoming(msg);
     try {
-      // Track enables for soft review prompt
       const prev = await getTabConfig(tabId);
+      const wasGlobal = !!prev.global;
+      // Track enables for soft review prompt
       if (!prev.enabled && nextConfig.enabled) {
         const { enableCount = 0 } = await chrome.storage.local.get('enableCount');
         await chrome.storage.local.set({ enableCount: enableCount + 1 });
@@ -140,14 +181,14 @@ const handlers = {
       if (nextConfig.global) {
         const { captureEnabled: _c, ...globalCfg } = nextConfig;
         await setGlobalConfig({ ...globalCfg, global: true });
-        // Rebalance refreshes every tab (badge + content) and the HQ owner.
-        await rebalanceCaptures(tabId, { force: true });
       } else {
         await clearGlobalConfig();
         const host = resolveHost(msg.host, null) || (await tabHost(tabId));
         if (host) await setDomainConfig(host, nextConfig);
-        await applyConfigToTab(tabId, { force: true });
       }
+      // Global on, or just turned off: every tab's effective config changed, refresh them all.
+      if (nextConfig.global || wasGlobal) await rebalanceCaptures(tabId, { force: true, refreshAll: true });
+      else await applyConfigToTab(tabId, { force: true });
     } catch (err) {
       console.warn('setConfig handler error', err);
     }
@@ -164,17 +205,17 @@ const handlers = {
   async importSettings(msg) {
     const p = msg.payload;
     if (!p || typeof p !== 'object') return { success: false, error: 'Invalid payload' };
-    if (p.global_config && typeof p.global_config === 'object') {
-      await setGlobalConfig(p.global_config);
+    if (p.global_config && typeof p.global_config === 'object' && p.global_config.global) {
+      const { captureEnabled: _c, ...g } = migrateConfig(p.global_config);
+      await setGlobalConfig({ ...g, global: true });
     } else {
       await clearGlobalConfig();
     }
     if (p.domain_configs && typeof p.domain_configs === 'object') {
       // Merge: imported sites win, sites not in the file are kept.
-      await setDomainConfigs({ ...(await getDomainConfigs()), ...p.domain_configs });
+      await setDomainConfigs({ ...(await getDomainConfigs()), ...sanitizeImportedDomains(p.domain_configs) });
     }
-    const tabs = await chrome.tabs.query({});
-    await Promise.all(tabs.map(t => applyConfigToTab(t.id).catch(() => { })));
+    await rebalanceCaptures(null, { refreshAll: true });
     return { success: true };
   },
 
@@ -188,51 +229,86 @@ const handlers = {
     return { seen: !!data[REVIEW_STORAGE_KEY]?.seen, enableCount: data.enableCount || 0 };
   },
 
-  async updateDB(msg, tabId) {
-    if (tabId == null) return;
-    const { db } = msg;
-    currentDB.set(tabId, db);
-    if (typeof msg.gainDB === 'number') currentGainDB.set(tabId, msg.gainDB);
+  // Sources only send these while a popup meters their tab (see onConnect below). The reply
+  // tells them whether to keep going.
+  async updateDB(msg, tabId, sender) {
+    if (tabId == null) return { metering: false };
+    const sources = meterLevels.get(tabId) ?? new Map();
+    meterLevels.set(tabId, sources);
+    const key = msg.tabId == null ? `frame:${sender.frameId ?? 0}` : 'hq';
+    // Silence arrives as null: messages are JSON, which has no -Infinity.
+    sources.set(key, { db: typeof msg.db === 'number' ? msg.db : -Infinity, gainDB: typeof msg.gainDB === 'number' ? msg.gainDB : 0, at: Date.now() });
+
     const now = Date.now();
-    if (now - (lastPopupNotify.get(tabId) ?? 0) > 33) {
+    const ports = meterPorts.get(tabId);
+    if (ports?.size && now - (lastPopupNotify.get(tabId) ?? 0) >= POPUP_METER_INTERVAL_MS) {
       lastPopupNotify.set(tabId, now);
-      chrome.runtime.sendMessage({
-        type: 'updateDB', tabId, db, gainDB: currentGainDB.get(tabId)
-      }).catch(() => { });
+      const level = mergedLevel(tabId);
+      for (const port of ports) {
+        try { port.postMessage(level); } catch (_) { /* popup closing */ }
+      }
     }
-    return { success: true };
+    return { metering: isMetered(tabId) };
   },
 
   async getCurrentDB(_msg, tabId) {
-    return { db: currentDB.get(tabId) ?? -Infinity, gainDB: currentGainDB.get(tabId) ?? 0 };
+    if (tabId == null) return { db: -Infinity, gainDB: 0 };
+    if (leaseMetering(tabId)) applyMetering(tabId);
+    return mergedLevel(tabId);
+  },
+
+  // The captured stream ended without us stopping it.
+  async 'capture-ended'(msg) {
+    if (Number.isInteger(msg.tabId)) await onCaptureEnded(msg.tabId);
   },
 
   // Used by the manual HQ e2e (tests/e2e/hq-manual.spec.mjs).
   async startTabCapture(_msg, tabId) {
     if (tabId == null) return { success: false };
-    await startTabCapture(tabId);
+    await runExclusive(() => startTabCapture(tabId));
     return { success: true };
   },
 
   async stopTabCapture(_msg, tabId) {
     if (tabId == null) return { success: false };
-    await stopTabCapture(tabId);
+    await runExclusive(() => stopTabCapture(tabId));
     return { success: true };
   }
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const handler = handlers[msg?.type];
+  const handler = Object.hasOwn(handlers, msg?.type) ? handlers[msg.type] : null;
   // Not ours (e.g. offscreen traffic) — don't hold the channel open.
   if (!handler) return;
-  // Prefer explicit tabId (popup / tests). Action popups have no sender.tab;
-  // opening popup.html as a tab would otherwise steal the id.
-  const tabId = msg.tabId != null ? msg.tabId : sender.tab?.id;
-  handler(msg, tabId).then(sendResponse, err => {
-    console.error('bg message handler', err);
-    sendResponse({ error: err.message });
-  });
+  // Prefer explicit tabId (popup / offscreen / tests). Action popups have no sender.tab;
+  // opening popup.html as a tab would otherwise steal the id. Content scripts never send one.
+  const tabId = msg.tabId ?? sender.tab?.id ?? null;
+  // State read by the handlers must reflect the offscreen document, not a freshly reset worker.
+  captureStateReady
+    .then(() => handler(msg, tabId, sender))
+    .then(sendResponse, err => {
+      console.error('bg message handler', err);
+      sendResponse({ error: err.message });
+    });
   return true;
+});
+
+/** Popup meter channel: `meter:<tabId>`. Open = the tab's sources meter, closed = they stop. */
+chrome.runtime.onConnect.addListener(port => {
+  const match = /^meter:(\d+)$/.exec(port.name);
+  if (!match) return;
+  const tabId = Number(match[1]);
+  const ports = meterPorts.get(tabId) ?? new Set();
+  meterPorts.set(tabId, ports);
+  const wasMetered = ports.size > 0;
+  ports.add(port);
+  if (!wasMetered) applyMetering(tabId);
+  port.onDisconnect.addListener(() => {
+    ports.delete(port);
+    if (ports.size) return;
+    meterPorts.delete(tabId);
+    applyMetering(tabId);
+  });
 });
 
 chrome.commands?.onCommand?.addListener(async (command) => {
@@ -243,15 +319,23 @@ chrome.commands?.onCommand?.addListener(async (command) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const wasCapturing = activeCaptures.has(tabId);
-  currentDB.delete(tabId);
-  currentGainDB.delete(tabId);
+  meterLevels.delete(tabId);
   lastPopupNotify.delete(tabId);
-  captureStarting.delete(tabId);
   await removeTabConfig(tabId);
-  if (wasCapturing) {
-    try { await stopTabCapture(tabId); } catch (_) { /* ignore */ }
-    await rebalanceCaptures(null);
+  await onCaptureTabClosed(tabId);
+});
+
+// Prerender/instant swaps put a new tab id in place of the old one: carry the tab's session over.
+chrome.tabs.onReplaced?.addListener(async (addedTabId, removedTabId) => {
+  try {
+    const key = `tab_cfg_${removedTabId}`;
+    const data = await chrome.storage.local.get(key);
+    if (data[key]) await setTabConfig(addedTabId, data[key]);
+    await removeTabConfig(removedTabId);
+    await onCaptureTabClosed(removedTabId);
+    await applyConfigToTab(addedTabId);
+  } catch (err) {
+    console.warn('onReplaced failed', err);
   }
 });
 
@@ -265,15 +349,11 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   try {
-    if (changeInfo.status === 'loading' && activeCaptures.has(tabId)) {
-      await stopTabCapture(tabId);
-      const cfg = await getTabConfig(tabId);
-      applyBadge(tabId, cfg, false);
-      await pushConfigToTab(tabId, cfg);
-      await rebalanceCaptures(null);
-      return;
-    }
-    // Audible tab that wants HQ should reclaim Best quality if no tab is currently capturing
+    // No capture stop on status 'loading': SPA navigations (YouTube's next video) fire it too,
+    // and the capture follows the tab across navigations anyway. If the new page shouldn't have
+    // Best quality, the 'complete' apply below releases it.
+    if (changeInfo.status === 'loading') meterLevels.delete(tabId);
+    // Audible tab that wants HQ may claim Best quality if no tab is currently capturing
     if (typeof changeInfo.audible === 'boolean') {
       await rebalanceCaptures(changeInfo.audible ? tabId : null, { force: false });
       return;

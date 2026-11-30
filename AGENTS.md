@@ -24,7 +24,7 @@ JavaScript, no framework, no bundler, no runtime dependencies. What ships is exa
 | `extension/_locales/` | Every user-facing string (`en`, `es`) |
 | `tests/verify-tab-handoff.mjs` | Main unit check (`npm test`); also runs `tests/limiter-processor.test.js` |
 | `tests/e2e/` | Playwright tests that load the real extension in Chromium |
-| `scripts/` | `build.mjs` (both store zips), `build-firefox.mjs` (Firefox folder), `store-art.mjs` (store images) |
+| `scripts/` | `build.mjs` (store zips: Chrome, Edge, Firefox), `build-firefox.mjs` (Firefox folder), `store-art.mjs` (store images) |
 | `img/store/` | Generated store art. Never edit the PNGs by hand: change `scripts/store-art.mjs` and run `npm run store-art` |
 | `dist/`, `test-results/` | Generated, gitignored. Never edit |
 
@@ -35,7 +35,7 @@ npm test                    # unit checks, no browser needed. Run before every c
 npm ci && npx playwright install chromium   # once, for e2e
 npm run test:e2e            # loads the extension in Playwright's Chromium
 npm run build:firefox       # dist/firefox/, for loading in Firefox
-npm run build               # both store zips in dist/ (releases are built by CI, see docs/RELEASING.md)
+npm run build               # store zips (Chrome, Edge, Firefox) in dist/ (releases are built by CI, see docs/RELEASING.md)
 npm run lint:firefox        # Mozilla's validator on dist/firefox/ (run build:firefox first)
 ```
 
