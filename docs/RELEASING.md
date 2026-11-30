@@ -3,7 +3,7 @@
 For maintainers. Contributors don't bump versions or edit released sections of the changelog.
 
 Releases are automatic: when a commit on `main` changes `version` in `extension/manifest.json`, the
-[Release workflow](../.github/workflows/release.yml) runs the tests, builds both store packages, tags `v<version>`
+[Release workflow](../.github/workflows/release.yml) runs the tests, builds the store packages, tags `v<version>`
 and publishes a GitHub release with the zips attached and the notes taken from `CHANGELOG.md`.
 
 ## Steps
@@ -16,15 +16,16 @@ and publishes a GitHub release with the zips attached and the notes taken from `
    ```sh
    npm test
    npm run test:e2e
-   npm run build            # dist/decibel-limiter-<version>.zip and -firefox.zip
+   npm run build            # dist/decibel-limiter-<version>.zip, -edge.zip and -firefox.zip
    npm run lint:firefox
    ```
-   Load both packages and do the manual pass from [CONTRIBUTING.md](../CONTRIBUTING.md#testing) on Chromium and
-   Firefox. The store versions must be strictly greater than the published ones.
+   Load the packages and do the manual pass from [CONTRIBUTING.md](../CONTRIBUTING.md#testing) on Chromium (Chrome and
+   Edge) and Firefox. The store versions must be strictly greater than the published ones.
 4. **Merge to `main`** (both changes in one PR, titled `chore: release <version>`). The workflow publishes the
    GitHub release a minute later. To retry a failed run, use *Run workflow* on the Release workflow.
 5. **Upload to the stores** from the release's assets:
    - `decibel-limiter-<version>.zip` → [Chrome Web Store dashboard](https://chrome.google.com/webstore/devconsole)
+   - `decibel-limiter-<version>-edge.zip` → [Microsoft Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) (Edge Add-ons)
    - `decibel-limiter-<version>-firefox.zip` → [Firefox Add-ons](https://addons.mozilla.org/developers/addon/decibel-limiter/versions/submit/)
 
    If permissions changed, update the listings' permission justifications
@@ -37,6 +38,7 @@ and publishes a GitHub release with the zips attached and the notes taken from `
 | File | Contents |
 |---|---|
 | `decibel-limiter-<version>.zip` | `extension/` with every JS file except `*.min.js` minified by esbuild, per file, without bundling. Minified, never obfuscated (store policy) |
+| `decibel-limiter-<version>-edge.zip` | The same Chromium package, as its own file for the Edge Add-ons upload. The popup's "Rate" link detects an Edge Add-ons install (`update_url`) and links to that listing |
 | `decibel-limiter-<version>-firefox.zip` | `dist/firefox/` from `scripts/build-firefox.mjs`, unminified, so Firefox Add-ons doesn't need a separate source upload |
 
 The zips are reproducible: the same sources give byte-identical files. `npm run build -- --no-minify` zips the

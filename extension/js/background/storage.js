@@ -152,9 +152,34 @@ async function pruneOrphanTabConfigs() {
 }
 
 const chromeAsync = {
-  sendMessageTab: (tabId, msg) => new Promise(resolve => chrome.tabs.sendMessage(tabId, msg, resp => {
-    void chrome.runtime.lastError; // tab without content script: expected, avoid "Unchecked lastError"
-    resolve(resp);
-  })),
+  /**
+   * Message a tab's content scripts; resolves the reply, or undefined after timeoutMs.
+   * Bounded on purpose: a tab showing alert()/confirm(), a hung renderer or a page paused in
+   * DevTools never answers, and one such tab used to stall every Best quality change forever.
+   */
+  sendMessageTab: (tabId, msg, timeoutMs = 1000) => new Promise(resolve => {
+    const timer = setTimeout(resolve, timeoutMs);
+    try {
+      chrome.tabs.sendMessage(tabId, msg, resp => {
+        void chrome.runtime.lastError; // tab without content script: expected, avoid "Unchecked lastError"
+        clearTimeout(timer);
+        resolve(resp);
+      });
+    } catch (_) {
+      clearTimeout(timer);
+      resolve(undefined);
+    }
+  }),
+
+  /** runtime.sendMessage (offscreen document) that never rejects or hangs: errors come back as { error }. */
+  sendRuntime: (msg, timeoutMs = 3000) => new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ error: `no answer to ${msg.type} within ${timeoutMs} ms` }), timeoutMs);
+    Promise.resolve()
+      .then(() => chrome.runtime.sendMessage(msg))
+      .then(
+        resp => { clearTimeout(timer); resolve(resp); },
+        err => { clearTimeout(timer); resolve({ error: err?.message || String(err) }); }
+      );
+  })
 };
 

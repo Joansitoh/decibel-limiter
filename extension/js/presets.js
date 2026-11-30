@@ -36,6 +36,18 @@
 
   /** Last-resort net after the lookahead limiter (both audio paths). */
   const SAFETY_COMPRESSOR = Object.freeze({ threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.25 });
+  /** The same node made transparent (threshold 0 dBFS, ratio 1 = no gain change). */
+  const SAFETY_BYPASS = Object.freeze({ threshold: 0, knee: 0, ratio: 1, attack: 0.003, release: 0.25 });
+
+  /**
+   * Safety net on, or transparent. Off means really off: with protection disabled (or the tab
+   * owned by Best quality) nothing in the element graph may still compress the page's audio.
+   */
+  function applySafety(compressor, on) {
+    if (!compressor) return;
+    const params = on ? SAFETY_COMPRESSOR : SAFETY_BYPASS;
+    for (const k of Object.keys(params)) compressor[k].value = params[k];
+  }
 
   /** Leveling profile for a config, or null when leveling is off. */
   function levelingProfileFor(cfg) {
@@ -151,6 +163,7 @@
     applyScenario,
     levelingProfileFor,
     applyLeveling,
+    applySafety,
     wantsCapture,
     migrateConfig,
     normalizeHost,

@@ -120,6 +120,14 @@
     "message": "Mejor calidad en pausa — pulsa para reanudar",
     "description": "Fragmento de ruta cuando HQ no pudo arrancar en esta pestaña"
   },
+  "statusPathFailed": {
+    "message": "Mejor calidad no disponible aquí",
+    "description": "Fragmento de la línea de estado cuando falló el arranque de HQ en esta pestaña (protegida por la ruta de elementos mientras tanto)"
+  },
+  "statusPathFailedRetry": {
+    "message": "Mejor calidad no disponible aquí — pulsa para reintentar",
+    "description": "Chip de ruta pulsable cuando falló el arranque de HQ en esta pestaña"
+  },
   "backupLabel": { "message": "Copia de seguridad", "description": "Sección export/import" },
   "behaviorLabel": { "message": "Comportamiento", "description": "Sección nivelación/global" },
   "themeLabel": { "message": "Tema", "description": "Sección de tema" },

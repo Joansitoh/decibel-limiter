@@ -10,10 +10,19 @@ export const WHATS_NEW_VERSION = 'hearing-guard-2026-10';
 export const WHATS_NEW_STORAGE_KEY = 'seenWhatsNew';
 const CWS_URL = 'https://chromewebstore.google.com/detail/decibel-limiter/jhdflfacjalpcajleapijmclnbilnjlh';
 const AMO_URL = 'https://addons.mozilla.org/firefox/addon/decibel-limiter/';
-/** Where "Rate" sends the user: this browser's store. */
-export const STORE_URL = typeof browser !== 'undefined' && typeof browser.runtime?.getBrowserInfo === 'function'
-  ? AMO_URL
-  : CWS_URL;
+
+/**
+ * Where "Rate" sends the user: the store this copy was installed from. Edge Add-ons installs
+ * update from edge.microsoft.com and their listing is addressed by the installed extension id;
+ * Edge users who installed from the Chrome Web Store (and unpacked builds) go to the CWS page.
+ */
+function storeUrl() {
+  if (typeof browser !== 'undefined' && typeof browser.runtime?.getBrowserInfo === 'function') return AMO_URL;
+  const updateUrl = chrome.runtime.getManifest?.().update_url ?? '';
+  if (updateUrl.includes('edge.microsoft.com')) return `https://microsoftedge.microsoft.com/addons/detail/${chrome.runtime.id}`;
+  return CWS_URL;
+}
+export const STORE_URL = storeUrl();
 
 export const COACHMARK_STEPS = [
   { targetId: 'mainToggle', textKey: 'coachmarkPower', openSettings: false },
@@ -319,10 +328,11 @@ const HQ_LABEL_KEYS = {
   off: 'pathElement',
   active: 'pathCapture',
   elsewhere: 'statusPathStandby',
-  unavailable: 'statusPathPaused'
+  unavailable: 'statusPathPaused',
+  failed: 'statusPathFailed'
 };
-/** The chip is clickable, so its paused label also says how to resume. */
-const HQ_CHIP_KEYS = { ...HQ_LABEL_KEYS, unavailable: 'statusPathUnavailable' };
+/** The chip is clickable, so its paused/failed labels also say how to resume. */
+const HQ_CHIP_KEYS = { ...HQ_LABEL_KEYS, unavailable: 'statusPathUnavailable', failed: 'statusPathFailedRetry' };
 
 export function applyPathUI(elements, config, hq = 'off') {
   // Icon/label show the preference (also while off); the highlight shows HQ actually requested.

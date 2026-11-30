@@ -120,6 +120,14 @@
     "message": "Best quality paused — tap to resume",
     "description": "Path fragment when HQ wants to run here but could not start"
   },
+  "statusPathFailed": {
+    "message": "Best quality couldn't start here",
+    "description": "Status-line path fragment when starting HQ on this tab failed (protected by the element path meanwhile)"
+  },
+  "statusPathFailedRetry": {
+    "message": "Best quality couldn't start here — tap to retry",
+    "description": "Clickable path chip when starting HQ on this tab failed"
+  },
   "backupLabel": { "message": "Backup", "description": "Export/import section" },
   "behaviorLabel": { "message": "Behavior", "description": "Leveling/global section" },
   "themeLabel": { "message": "Theme", "description": "Theme section" },
