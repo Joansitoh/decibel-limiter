@@ -161,6 +161,8 @@
   },
   "coachmarkNext": { "message": "Siguiente", "description": "Siguiente paso" },
   "coachmarkDone": { "message": "Entendido", "description": "Fin del tour" },
+  "coachmarkSkip": { "message": "Saltar tour", "description": "Salir ya del tour inicial; no vuelve a aparecer" },
+  "coachmarkTourLabel": { "message": "Tour rápido", "description": "Nombre accesible del diálogo del tour inicial" },
   "fullscreenHint": {
     "message": "Mejor calidad activo — la pantalla completa del reproductor queda limitada. Pulsa F11 o cambia a Compatible con pantalla completa en Ajustes.",
     "description": "Aviso fullscreen"

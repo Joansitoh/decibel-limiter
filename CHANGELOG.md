@@ -6,6 +6,11 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+### Added
+
+- The first-run tour can be skipped: "Skip tour" on every step (and Escape). Skipping counts as seen, so it
+  doesn't come back. While the tour is open, keyboard and screen-reader focus stay inside it.
+
 ## [1.5.2] - 2026-11-12
 
 ### Fixed

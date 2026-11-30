@@ -36,6 +36,8 @@ import {
   bindFadeScrollbars,
   showCoachmarkStep,
   positionCoachmark,
+  endCoachmark,
+  isCoachmarkOpen,
   renderMeter,
   setGainVisible,
   gsapRef,
@@ -312,6 +314,14 @@ class Popup {
     el.pathHelpScrim?.addEventListener('click', closePathHelp);
 
     el.coachmarkNext?.addEventListener('click', () => this.advanceCoachmark());
+    el.coachmarkSkip?.addEventListener('click', () => this.skipCoachmark());
+    // Escape skips the tour, like closing any dialog.
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !isCoachmarkOpen(el)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.skipCoachmark();
+    }, true);
     window.addEventListener('resize', () => positionCoachmark(el, this.coachmarkStepIndex));
 
     el.scenarioSelector?.addEventListener('click', e => {
@@ -509,6 +519,11 @@ class Popup {
   advanceCoachmark() {
     this.coachmarkStepIndex += 1;
     this.showCoachmark();
+  }
+
+  skipCoachmark() {
+    this.coachmarkStepIndex = COACHMARK_STEPS.length;
+    endCoachmark(this.elements, open => setSettingsOpen(this.elements, open));
   }
 
   async requestDB() {

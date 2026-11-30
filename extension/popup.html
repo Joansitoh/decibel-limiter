@@ -214,11 +214,15 @@
   </div>
 
   <div id="coachmark" class="coachmark" hidden>
-    <div class="coachmark-tooltip">
+    <div class="coachmark-tooltip" role="dialog" aria-modal="true" data-i18n-aria="coachmarkTourLabel"
+      aria-describedby="coachmarkText">
       <svg class="coachmark-intro-icon" width="28" height="28" aria-hidden="true"><use href="#i-spark"/></svg>
       <span id="coachmarkStep" class="coachmark-step">1/2</span>
       <p id="coachmarkText" class="coachmark-text"></p>
-      <button type="button" id="coachmarkNext" class="solid coachmark-next"></button>
+      <div class="coachmark-actions">
+        <button type="button" id="coachmarkSkip" class="link coachmark-skip" data-i18n="coachmarkSkip">Skip tour</button>
+        <button type="button" id="coachmarkNext" class="solid coachmark-next"></button>
+      </div>
     </div>
   </div>
 

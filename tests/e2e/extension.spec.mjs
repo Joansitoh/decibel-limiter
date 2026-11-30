@@ -13,6 +13,36 @@ test.describe('Decibel Limiter live', () => {
     await expect(popup.locator('#statusLine')).toBeVisible();
   });
 
+  test('first-run tour can be skipped and stays dismissed', async ({ context, extensionId }) => {
+    const url = `chrome-extension://${extensionId}/popup.html`;
+    const popup = await context.newPage();
+    await popup.goto(url);
+    const tour = popup.locator('#coachmark');
+    await expect(tour).toBeVisible();
+    await expect(popup.locator('#coachmarkNext')).toBeFocused();
+    await expect(popup.locator('#homeView')).toHaveJSProperty('inert', true);
+
+    await popup.locator('#coachmarkSkip').click();
+    await expect(tour).toBeHidden();
+    await expect(popup.locator('#homeView')).toHaveJSProperty('inert', false);
+    await expect(popup.locator('#mainToggle')).toBeFocused();
+
+    // Skipping counts as seen: the tour doesn't come back on the next open.
+    await popup.reload();
+    await expect(popup.locator('#mainToggle')).toBeVisible();
+    await expect(tour).toBeHidden();
+
+    // Escape also skips, from any step.
+    await popup.evaluate(() => chrome.storage.local.remove('seenWhatsNew'));
+    await popup.reload();
+    await expect(tour).toBeVisible();
+    await popup.locator('#coachmarkNext').click();
+    await expect(popup.locator('#coachmarkSkip')).toBeVisible();
+    await popup.keyboard.press('Escape');
+    await expect(tour).toBeHidden();
+    expect(await popup.evaluate(() => chrome.storage.local.get('seenWhatsNew'))).toHaveProperty('seenWhatsNew');
+  });
+
   test('element path meters live audio from test page', async ({
     context,
     fixtureServer,

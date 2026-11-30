@@ -54,6 +54,7 @@ export function cacheElements() {
     coachmarkStep: qs('coachmarkStep'),
     coachmarkText: qs('coachmarkText'),
     coachmarkNext: qs('coachmarkNext'),
+    coachmarkSkip: qs('coachmarkSkip'),
     scenarioSelector: qs('scenarioSelector'),
     presetSelector: qs('presetSelector'),
     pathSelector: qs('pathSelector'),
@@ -598,6 +599,43 @@ export function bindTooltips() {
   });
 }
 
+/** Body children made inert while the tour is open (everything but the tour itself). */
+const coachmarkInerted = new Set();
+
+/** The tour is modal: keyboard and screen-reader focus stay inside it while it's open. */
+function setCoachmarkModal(elements, open) {
+  if (open) {
+    for (const el of document.body.children) {
+      if (el === elements.coachmark || el.tagName === 'SCRIPT' || el.inert) continue;
+      el.inert = true;
+      coachmarkInerted.add(el);
+    }
+    return;
+  }
+  coachmarkInerted.forEach(el => { el.inert = false; });
+  coachmarkInerted.clear();
+}
+
+/**
+ * Close the tour for good, whether it was finished or skipped: it is marked seen either way, so
+ * skipping is never punished by seeing the tour again on the next popup open.
+ */
+export function endCoachmark(elements, setSettingsOpenFn) {
+  elements.coachmark?.setAttribute('hidden', '');
+  elements.coachmark?.classList.remove('coachmark-intro');
+  elements.coachmark?.querySelector('.coachmark-hole')?.remove();
+  document.body.classList.remove('coachmark-open');
+  setCoachmarkModal(elements, false);
+  chrome.storage.local.set({ [WHATS_NEW_STORAGE_KEY]: WHATS_NEW_VERSION });
+  setSettingsOpenFn(false);
+  // Focus goes back to the main control instead of being dropped on <body>.
+  elements.mainToggle?.focus({ preventScroll: true });
+}
+
+export function isCoachmarkOpen(elements) {
+  return !!elements.coachmark && !elements.coachmark.hasAttribute('hidden');
+}
+
 export function showCoachmarkStep(ctx) {
   const { elements, coachmarkStepIndex, setSettingsOpenFn } = ctx;
   const tooltip = elements.coachmark?.querySelector('.coachmark-tooltip');
@@ -612,17 +650,17 @@ export function showCoachmarkStep(ctx) {
     if (elements.coachmarkStep) elements.coachmarkStep.textContent = '';
     if (elements.coachmarkText) elements.coachmarkText.textContent = chrome.i18n.getMessage('coachmarkIntro');
     if (elements.coachmarkNext) elements.coachmarkNext.textContent = chrome.i18n.getMessage('coachmarkStart');
+    if (elements.coachmarkSkip) elements.coachmarkSkip.hidden = false;
     elements.coachmark?.querySelector('.coachmark-hole')?.remove();
     elements.coachmark?.removeAttribute('hidden');
+    setCoachmarkModal(elements, true);
+    elements.coachmarkNext?.focus({ preventScroll: true });
     return coachmarkStepIndex;
   }
   elements.coachmark?.classList.remove('coachmark-intro');
   const step = COACHMARK_STEPS[coachmarkStepIndex];
   if (!step) {
-    elements.coachmark?.setAttribute('hidden', '');
-    document.body.classList.remove('coachmark-open');
-    chrome.storage.local.set({ [WHATS_NEW_STORAGE_KEY]: WHATS_NEW_VERSION });
-    setSettingsOpenFn(false);
+    endCoachmark(elements, setSettingsOpenFn);
     return coachmarkStepIndex;
   }
   document.body.classList.add('coachmark-open');
@@ -637,7 +675,11 @@ export function showCoachmarkStep(ctx) {
   if (elements.coachmarkNext) {
     elements.coachmarkNext.textContent = chrome.i18n.getMessage(isLast ? 'coachmarkDone' : 'coachmarkNext');
   }
+  // On the last step "Got it" already ends the tour; a second way out would only add noise.
+  if (elements.coachmarkSkip) elements.coachmarkSkip.hidden = isLast;
   elements.coachmark?.removeAttribute('hidden');
+  setCoachmarkModal(elements, true);
+  elements.coachmarkNext?.focus({ preventScroll: true });
   return coachmarkStepIndex;
 }
 
