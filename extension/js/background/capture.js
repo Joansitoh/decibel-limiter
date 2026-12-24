@@ -17,8 +17,13 @@ const activeCaptures = new Set();
 const captureErrors = new Map();
 /** Captured tabs whose stream has been pure digital silence for a while (reported by offscreen). */
 const silentCaptures = new Set();
-/** Tabs playing audio the browser won't hand over (hardware DRM), reported by their content script. */
+/**
+ * Tabs playing audio the browser won't hand over (hardware DRM), reported by their content script.
+ * Mirrored in storage.session: pages report changes only, so a verdict lost when this worker goes
+ * to sleep would never come back and the badge would claim "HQ" again.
+ */
 const unreachableTabs = new Set();
+const UNREACHABLE_KEY = 'unreachable_tabs';
 /** Open popup meter ports per tab: sources only meter while someone is looking. */
 const meterPorts = new Map();
 /** getCurrentDB polls (tests, popup start) keep a tab metered this long without a port. */
@@ -44,6 +49,22 @@ function leaseMetering(tabId) {
   const was = isMetered(tabId);
   meterLeases.set(tabId, Date.now() + METER_LEASE_MS);
   return !was;
+}
+
+async function setUnreachable(tabId, unreachable) {
+  if (unreachableTabs.has(tabId) === unreachable) return;
+  if (unreachable) unreachableTabs.add(tabId);
+  else unreachableTabs.delete(tabId);
+  await chrome.storage.session.set({ [UNREACHABLE_KEY]: [...unreachableTabs] });
+}
+
+async function restoreUnreachable() {
+  try {
+    const saved = (await chrome.storage.session.get(UNREACHABLE_KEY))[UNREACHABLE_KEY] ?? [];
+    saved.forEach(tabId => unreachableTabs.add(tabId));
+  } catch (err) {
+    console.warn('restoreUnreachable failed', err);
+  }
 }
 
 /** Same wording as the popup. '!' means the page plays audio no extension can limit. */
@@ -232,8 +253,8 @@ async function syncCaptureState() {
   }
 }
 
-/** Resolves once the mirror is rebuilt; message handlers and tab queues wait for it. */
-const captureStateReady = syncCaptureState();
+/** Resolves once the worker remembers its tabs; message handlers and tab queues wait for it. */
+const captureStateReady = Promise.all([syncCaptureState(), restoreUnreachable()]);
 
 /** The captured stream ended on its own (tab crashed, browser stopped it…). */
 function onCaptureEnded(tabId) {
@@ -244,10 +265,10 @@ function onCaptureEnded(tabId) {
 
 function onCaptureTabClosed(tabId) {
   captureErrors.delete(tabId);
-  unreachableTabs.delete(tabId);
   meterPorts.delete(tabId);
   meterLeases.delete(tabId);
   return runForTab(tabId, async () => {
+    await setUnreachable(tabId, false);
     if (activeCaptures.has(tabId)) await stopTabCapture(tabId);
   });
 }
