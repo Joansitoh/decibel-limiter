@@ -6,6 +6,36 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
+### Added
+
+- Best quality works on several tabs at once. Tabs no longer take it from each other, and "Best quality on another
+  tab" is gone.
+- A clear warning (badge `!` and a notice in the popup) when a video's audio can't be limited because hardware DRM
+  sends it straight to the sound card. In Chrome it has a button to the browser setting that avoids it. The badge
+  used to say `HQ` while nothing was being limited. Chrome turned hardware DRM on by default on Windows in version 143.
+- The popup says when a page has to be reloaded because it was open before the extension was installed or updated.
+- On Best quality, the player's fullscreen button makes the window fullscreen too. F11 is no longer needed.
+
+### Fixed
+
+- Moving a tab from one site to another kept the first site's settings, even when the second one had its own saved,
+  and saving there overwrote them.
+- Opening the popup only to look at it could rewrite the site's saved settings.
+
+### Changed
+
+- The popup is slightly taller so every scenario fits, and its status line says what is protecting the tab right now.
+
+### Project
+
+- Real tab capture tests that need no global hotkey (`tests/e2e/capture.spec.mjs`).
+
+## 1.5.3 - 2026-12
+
+Published on the Chrome Web Store without a GitHub release.
+
 ### Added
 
 - The first-run tour can be skipped: "Skip tour" on every step (and Escape). Skipping counts as seen, so it
@@ -104,5 +134,6 @@ The version is the one in `extension/manifest.json`.
 
 See the [git history](https://github.com/Joansitoh/decibel-limiter/commits/main).
 
-[Unreleased]: https://github.com/Joansitoh/decibel-limiter/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/Joansitoh/decibel-limiter/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/Joansitoh/decibel-limiter/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/Joansitoh/decibel-limiter/releases/tag/v1.5.2
