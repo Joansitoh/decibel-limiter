@@ -28,7 +28,7 @@
     "description": "Etiqueta del switch apagado"
   },
   "powerOnLabel": {
-    "message": "Protegiendo",
+    "message": "Protección activada",
     "description": "Etiqueta del switch activo"
   },
   "mainToggleTitle": {
@@ -48,7 +48,7 @@
     "description": "Título del popover"
   },
   "pathBestDesc": {
-    "message": "Captura toda la pestaña para cortar los picos antes de que los oigas. Solo una pestaña tiene Mejor calidad a la vez; las demás siguen protegidas en modo Compatible con pantalla completa. La pantalla completa del reproductor puede requerir F11.",
+    "message": "Limita todo lo que suena en la pestaña, incluidos juegos y audio web, y funciona en varias pestañas a la vez. El navegador solo lo permite después de abrir este panel (o usar un atajo) en la pestaña. Hasta entonces, sus reproductores de vídeo y audio ya están protegidos.",
     "description": "Cuerpo del popover"
   },
   "closeLabel": {
@@ -104,29 +104,9 @@
     "message": "Solo picos",
     "description": "Modo de estado sin leveling"
   },
-  "statusPathPaused": {
-    "message": "Mejor calidad en pausa",
-    "description": "Fragmento de estado cuando HQ no pudo arrancar aquí"
-  },
   "reductionLabel": {
     "message": "Reducción",
     "description": "Cuánto está bajando el limitador el sonido ahora mismo"
-  },
-  "statusPathStandby": {
-    "message": "Mejor calidad en otra pestaña",
-    "description": "Fragmento de ruta cuando HQ está en otra pestaña"
-  },
-  "statusPathUnavailable": {
-    "message": "Mejor calidad en pausa — pulsa para reanudar",
-    "description": "Fragmento de ruta cuando HQ no pudo arrancar en esta pestaña"
-  },
-  "statusPathFailed": {
-    "message": "Mejor calidad no disponible aquí",
-    "description": "Fragmento de la línea de estado cuando falló el arranque de HQ en esta pestaña (protegida por la ruta de elementos mientras tanto)"
-  },
-  "statusPathFailedRetry": {
-    "message": "Mejor calidad no disponible aquí — pulsa para reintentar",
-    "description": "Chip de ruta pulsable cuando falló el arranque de HQ en esta pestaña"
   },
   "backupLabel": { "message": "Copia de seguridad", "description": "Sección export/import" },
   "behaviorLabel": { "message": "Comportamiento", "description": "Sección nivelación/global" },
@@ -160,7 +140,7 @@
     "description": "Tour igualar volumen"
   },
   "coachmarkBestQuality": {
-    "message": "Mejor calidad corta los picos antes de oírlos. Usa Compatible con pantalla completa si necesitas la pantalla completa del reproductor.",
+    "message": "Mejor calidad limita todo lo que suena en la pestaña. Compatible con pantalla completa actúa solo en los reproductores de la página, sin capturar la pestaña.",
     "description": "Tour HQ"
   },
   "coachmarkGlobalToggle": {
@@ -172,7 +152,7 @@
   "coachmarkSkip": { "message": "Saltar tour", "description": "Salir ya del tour inicial; no vuelve a aparecer" },
   "coachmarkTourLabel": { "message": "Tour rápido", "description": "Nombre accesible del diálogo del tour inicial" },
   "fullscreenHint": {
-    "message": "Mejor calidad activo — la pantalla completa del reproductor queda limitada. Pulsa F11 o cambia a Compatible con pantalla completa en Ajustes.",
+    "message": "Mejor calidad está activa y la ventana no ha podido pasar a pantalla completa. Pulsa F11 o cambia a Compatible con pantalla completa.",
     "description": "Aviso fullscreen"
   },
   "commandToggleEnabled": {
@@ -182,5 +162,16 @@
   "commandCycleScenario": {
     "message": "Cambiar escenario (Noche / Equilibrado / Social / Música)",
     "description": "Descripción comando"
-  }
+  },
+  "noticeDrmTitle": { "message": "El sonido de este vídeo no se puede limitar" },
+  "noticeDrmBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Pon «Hardware Secure Decryption» en Disabled y reinicia el navegador. Puede bajar la resolución máxima del vídeo." },
+  "noticeDrmAction": { "message": "Abrir ese ajuste" },
+  "noticeReloadTitle": { "message": "Recarga la página para protegerla" },
+  "noticeReloadBody": { "message": "Ya estaba abierta cuando se instaló o actualizó la extensión." },
+  "noticeReloadAction": { "message": "Recargar" },
+  "noticeFailedTitle": { "message": "Mejor calidad no ha podido arrancar" },
+  "noticeFailedBody": { "message": "Los reproductores de vídeo y audio de la página siguen protegidos." },
+  "noticeFailedAction": { "message": "Reintentar" },
+  "statusUnprotected": { "message": "Ahora mismo sin proteger" },
+  "noticeDrmEdgeBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Edge no tiene ningún ajuste que lo evite. Prueba este sitio en Chrome o Firefox." }
 }

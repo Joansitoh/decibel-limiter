@@ -25,6 +25,7 @@ import {
   applyPathUI,
   applyDomainChip,
   applyStatusLine,
+  applyNotice,
   applyGlobalToggleUI,
   applyLevelingUI,
   updateThemeButtons,
@@ -47,6 +48,8 @@ import {
   identifyActiveTab,
   readStoredConfig,
   persistConfig,
+  retryCapture,
+  requestTabStatus,
   requestCurrentDB
 } from './config.js';
 
@@ -56,14 +59,21 @@ const {
   wantsCapture
 } = self.DLPresets;
 
+/** How often the open popup re-reads the tab's state (capture started, DRM detected…). */
+const STATUS_POLL_MS = 1500;
+/** Chrome and Edge both resolve this; web pages can't link to it, an extension can open it. */
+const HW_DRM_FLAG_URL = 'chrome://flags/#enable-hardware-secure-decryption';
+
 class Popup {
   constructor() {
     this.tabId = null;
     this.host = null;
     this.domainSaved = false;
     this.captureActive = false;
-    this.hqTabId = null;
-    this.hqBlocked = false;
+    this.hqError = null;
+    this.unreachable = false;
+    /** false = our content script isn't on the page (tab older than the extension). */
+    this.pageReached = null;
     this.config = migrateConfig({});
     this.currentDB = null;
     this.currentGainDB = null;
@@ -92,9 +102,8 @@ class Popup {
     await this.identifyTab();
     this.connectMeter();
     await this.loadConfig();
-    // Opening the popup invokes the extension on this tab, which is exactly what tabCapture
-    // needed when the SW tried HQ on its own (site memory, tab switch) or failed before.
-    if (['unavailable', 'failed'].includes(this.hqState())) this.saveConfig();
+    await this.startWantedCapture();
+    this.pollStatus();
     this.requestDB();
     this.startMeterLoop();
     playIntro(this.elements);
@@ -117,35 +126,73 @@ class Popup {
       config: this.config,
       host: this.host,
       domainSaved: this.domainSaved,
+      status: this.statusArgs(),
       hq: this.hqState()
     };
   }
 
-  /** 'off' | 'active' (this tab) | 'failed' (couldn't start here) | 'elsewhere' (another tab really holds it) | 'unavailable' */
+  /** 'off' (not wanted) | 'active' | 'failed' | 'waiting' (wanted, not running yet) */
   hqState() {
     if (!wantsCapture(this.config)) return 'off';
     if (this.captureActive) return 'active';
-    if (this.hqBlocked) return 'failed';
-    return this.hqTabId != null && this.hqTabId !== this.tabId ? 'elsewhere' : 'unavailable';
+    return this.hqError === 'failed' ? 'failed' : 'waiting';
+  }
+
+  /** The one thing worth telling the user now, or null. Most serious first. */
+  notice() {
+    if (!this.config.enabled) return null;
+    // Edge plays DRM through PlayReady, which bypasses the browser whatever that flag says.
+    if (this.unreachable) return navigator.userAgent.includes('Edg/') ? 'drmEdge' : 'drm';
+    if (this.captureActive || !this.host) return null;
+    if (this.pageReached === false) return 'reload';
+    return this.hqState() === 'failed' ? 'failed' : null;
+  }
+
+  /**
+   * Opening the popup invokes the extension on this tab, which is exactly what tabCapture needed
+   * when the SW tried Best quality on its own (site memory, tab switch).
+   */
+  async startWantedCapture() {
+    if (!['waiting', 'failed'].includes(this.hqState())) return;
+    const resp = await retryCapture(this.tabId, this.host);
+    if (resp) this.applyRuntime(resp);
+  }
+
+  async pollStatus() {
+    const resp = this.saving ? null : await requestTabStatus(this.tabId, this.host);
+    // A save that started meanwhile will bring fresher state than this answer.
+    if (resp && !this.saving) this.applyRuntime(resp);
+    setTimeout(() => this.pollStatus(), STATUS_POLL_MS);
+  }
+
+  /** Runtime state only: never touches the settings being edited. */
+  applyRuntime(resp) {
+    this.applyCaptureState(resp);
+    applyPathUI(this.elements, this.config, this.hqState());
+    applyStatusLine(this.elements, this.statusArgs(), true);
+    applyNotice(this.elements, this.notice());
   }
 
   /** Runtime capture fields from a SW tab-state response. */
   applyCaptureState(resp) {
     this.captureActive = !!resp.captureActive;
-    this.hqTabId = resp.hqTabId ?? null;
-    this.hqBlocked = !!resp.hqBlocked;
+    this.hqError = resp.hqError ?? null;
+    this.unreachable = !!resp.unreachable;
+    if (resp.pageReached !== undefined) this.pageReached = resp.pageReached;
   }
 
   statusArgs() {
     return {
       enabled: this.config.enabled,
       levelingEnabled: this.config.levelingEnabled,
-      hq: this.hqState()
+      hq: this.hqState(),
+      unprotected: ['drm', 'drmEdge', 'reload'].includes(this.notice())
     };
   }
 
   refreshUI() {
     syncAllUI(this.uiCtx());
+    applyNotice(this.elements, this.notice());
   }
 
   async identifyTab() {
@@ -202,13 +249,12 @@ class Popup {
       domainSaved: this.domainSaved,
       global: this.config.global
     });
-    applyStatusLine(this.elements, this.statusArgs(), true);
     if (resp.audioPath && resp.audioPath !== this.config.audioPath) {
       this.config.audioPath = resp.audioPath;
       this.config.captureEnabled = !!resp.captureEnabled;
       updatePathSelector(this.elements, this.config.audioPath);
     }
-    applyPathUI(this.elements, this.config, this.hqState());
+    this.applyRuntime(resp);
   }
 
   setLimit(db) {
@@ -289,16 +335,25 @@ class Popup {
       this.config.captureEnabled = wantsCapture(this.config);
       applyEnableUI(el, this.config.enabled, true);
       applyStatusLine(el, this.statusArgs(), true);
+      applyNotice(el, this.notice());
       this.saveConfig();
+    });
+
+    el.noticeAction?.addEventListener('click', async () => {
+      const kind = this.notice();
+      if (kind === 'drm') {
+        chrome.tabs.create({ url: HW_DRM_FLAG_URL });
+      } else if (kind === 'reload') {
+        await chrome.tabs.reload(this.tabId);
+        window.close();
+      } else if (kind === 'failed') {
+        await this.startWantedCapture();
+      }
     });
 
     el.pathToggle.addEventListener('click', e => {
       e.stopPropagation();
-      const prefersHq = this.config.audioPath !== 'element';
-      // HQ preferred but not running here (another tab / unavailable): clicking claims or
-      // retries HQ instead of switching it off.
-      const waiting = ['elsewhere', 'unavailable', 'failed'].includes(this.hqState());
-      this.config.audioPath = prefersHq && !waiting ? 'element' : 'capture';
+      this.config.audioPath = this.config.audioPath === 'element' ? 'capture' : 'element';
       this.config.captureEnabled = wantsCapture(this.config);
       applyPathUI(el, this.config, this.hqState());
       updatePathSelector(el, this.config.audioPath);

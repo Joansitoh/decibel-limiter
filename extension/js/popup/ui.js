@@ -77,6 +77,10 @@ export function cacheElements() {
     domainSavedBadge: qs('domainSavedBadge'),
     forgetDomain: qs('forgetDomain'),
     statusLine: qs('statusLine'),
+    notice: qs('notice'),
+    noticeTitle: qs('noticeTitle'),
+    noticeBody: qs('noticeBody'),
+    noticeAction: qs('noticeAction'),
     reviewPrompt: qs('reviewPrompt'),
     reviewLink: qs('reviewLink'),
     reviewDismiss: qs('reviewDismiss'),
@@ -323,29 +327,40 @@ export function applyEnableUI(elements, enabled, animate = false) {
   }
 }
 
-/** Path label per HQ state (see Popup.hqState); 'off' = HQ not requested. */
-const HQ_LABEL_KEYS = {
-  off: 'pathElement',
-  active: 'pathCapture',
-  elsewhere: 'statusPathStandby',
-  unavailable: 'statusPathPaused',
-  failed: 'statusPathFailed'
+/** Notice per problem (see Popup.notice): what happens, and one button that does something about it. */
+const NOTICES = {
+  drm: ['noticeDrmTitle', 'noticeDrmBody', 'noticeDrmAction'],
+  drmEdge: ['noticeDrmTitle', 'noticeDrmEdgeBody', null],
+  reload: ['noticeReloadTitle', 'noticeReloadBody', 'noticeReloadAction'],
+  failed: ['noticeFailedTitle', 'noticeFailedBody', 'noticeFailedAction']
 };
-/** The chip is clickable, so its paused/failed labels also say how to resume. */
-const HQ_CHIP_KEYS = { ...HQ_LABEL_KEYS, unavailable: 'statusPathUnavailable', failed: 'statusPathFailedRetry' };
+
+export function applyNotice(elements, kind) {
+  const { notice } = elements;
+  if (!notice || (notice.dataset.kind ?? '') === (kind ?? '')) return; // role="alert": don't re-announce
+  notice.dataset.kind = kind ?? '';
+  document.body.classList.toggle('is-unprotected', !!kind && kind !== 'failed');
+  if (kind) {
+    const [title, body, action] = NOTICES[kind].map(key => key && chrome.i18n.getMessage(key));
+    elements.noticeTitle.textContent = title;
+    elements.noticeBody.textContent = body;
+    elements.noticeAction.textContent = action ?? '';
+    elements.noticeAction.hidden = !action;
+  }
+  notice.hidden = !kind;
+}
 
 export function applyPathUI(elements, config, hq = 'off') {
-  // Icon/label show the preference (also while off); the highlight shows HQ actually requested.
+  // Icon and label show the preference; the highlight means Best quality is really running.
   const prefersHq = config.audioPath !== 'element';
-  elements.pathToggle.classList.toggle('enabled', hq !== 'off');
+  elements.pathToggle.classList.toggle('enabled', hq === 'active');
   elements.pathToggle.setAttribute('aria-pressed', String(prefersHq));
   const hqIcon = elements.pathToggle.querySelector('.icon-hq');
   const fsIcon = elements.pathToggle.querySelector('.icon-fs');
   if (hqIcon) hqIcon.hidden = !prefersHq;
   if (fsIcon) fsIcon.hidden = prefersHq;
   if (elements.pathChipLabel) {
-    const key = !prefersHq ? 'pathElement' : hq === 'off' ? 'pathCapture' : HQ_CHIP_KEYS[hq];
-    elements.pathChipLabel.textContent = chrome.i18n.getMessage(key);
+    elements.pathChipLabel.textContent = chrome.i18n.getMessage(prefersHq ? 'pathCapture' : 'pathElement');
   }
 }
 
@@ -361,15 +376,18 @@ export function applyDomainChip(elements, { host, domainSaved, global }) {
   elements.forgetDomain.hidden = !domainSaved || global;
 }
 
-export function applyStatusLine(elements, { enabled, levelingEnabled, hq }, animate = false) {
+export function applyStatusLine(elements, { enabled, levelingEnabled, hq, unprotected }, animate = false) {
   const el = elements.statusLine;
   if (!el) return;
   let next;
   if (!enabled) {
     next = chrome.i18n.getMessage('extensionDescription');
+  } else if (unprotected) {
+    next = chrome.i18n.getMessage('statusUnprotected');
   } else {
     const mode = chrome.i18n.getMessage(levelingEnabled ? 'statusModeEven' : 'statusModePeaks');
-    next = `${mode} · ${chrome.i18n.getMessage(HQ_LABEL_KEYS[hq] ?? 'pathElement')}`;
+    // What is protecting the tab right now, not what was asked for.
+    next = `${mode} · ${chrome.i18n.getMessage(hq === 'active' ? 'pathCapture' : 'pathElement')}`;
   }
   if (next === el.textContent) return;
 
@@ -431,7 +449,7 @@ export function updatePathSelector(elements, audioPath) {
 }
 
 export function syncAllUI(ctx) {
-  const { elements, config, host, domainSaved, hq } = ctx;
+  const { elements, config, host, domainSaved, hq, status } = ctx;
   paintCeiling(elements, config.limitDB);
   applyEnableUI(elements, config.enabled);
   applyPathUI(elements, config, hq);
@@ -442,11 +460,7 @@ export function syncAllUI(ctx) {
   applyLevelingUI(elements, config.levelingEnabled);
   applyDomainChip(elements, { host, domainSaved, global: config.global });
   applyCeilingHint(elements, config.levelingEnabled);
-  applyStatusLine(elements, {
-    enabled: config.enabled,
-    levelingEnabled: config.levelingEnabled,
-    hq
-  });
+  applyStatusLine(elements, status);
 }
 
 /** Overlay thumbs that fade in on hover / while scrolling (native bars don't animate). */

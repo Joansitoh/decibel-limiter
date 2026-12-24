@@ -1,6 +1,6 @@
 /**
- * @file Content script — element-path limiting (Fullscreen-friendly path, and the soft-handoff
- * protection of tabs that want Best quality while another tab holds it).
+ * @file Content script — element-path limiting (Fullscreen-friendly path, and the protection of
+ * tabs that want Best quality before the browser allows capturing them).
  * Runs after presets.js in every frame, so embedded players are covered too.
  * @module ContentScript
  */
@@ -20,6 +20,9 @@ const CAPTURE_BLOCKS_EME = typeof browser !== 'undefined'
 const WIRE_EVENTS = CAPTURE_BLOCKS_EME
   ? ['play', 'playing', 'canplay', 'timeupdate']
   : ['play', 'playing'];
+
+/** A player that just resumed after a pause still looks silent for a moment: confirm before warning. */
+const UNREACHABLE_CONFIRM_MS = 2500;
 
 /** Only the top frame speaks for the tab's site (site memory, pageReady). */
 const IS_TOP_FRAME = window === window.top;
@@ -42,7 +45,7 @@ class Limiter {
   /** Resolves true once the limiter worklet is loaded in #audioCtx, false if it can't be. */
   #workletReady = null;
   #failed = false;
-  /** @type {Set<{limiter: AudioWorkletNode, leveling: DynamicsCompressorNode, makeup: GainNode, safety: DynamicsCompressorNode}>} */
+  /** @type {Set<{el: HTMLMediaElement, silent: boolean, limiter: AudioWorkletNode, leveling: DynamicsCompressorNode, makeup: GainNode, safety: DynamicsCompressorNode}>} */
   #graphs = new Set();
   /** Elements claimed for wiring. MediaElementSource can't be undone, so this only grows. */
   #processed = new WeakSet();
@@ -52,6 +55,8 @@ class Limiter {
   #wiring = new Set();
   /** Elements that fired `encrypted` (DRM) — Gecko-only bookkeeping. */
   #encrypted = new WeakSet();
+  /** Elements seen playing with DRM keys attached (#checkReachability). Pages rarely have more than one. */
+  #drmElements = new Set();
   /** Any `encrypted` seen on this page: elements without MediaKeys may get them later. */
   #emePage = false;
   #config = {
@@ -61,8 +66,15 @@ class Limiter {
     levelingEnabled: false,
     levelingProfile: null
   };
-  /** Runtime: this tab currently owns tabCapture, so element graphs stay transparent. */
+  /** Runtime: this tab is being captured, so element graphs stay transparent. */
   #captureActive = false;
+  /** Runtime: the capture has heard nothing but digital silence for a while. */
+  #captureSilent = false;
+  /** Last verdict sent to the worker, see #checkReachability. */
+  #unreachable = false;
+  #unreachableTimer = null;
+  /** This player made its window fullscreen through the worker. */
+  #windowFullscreen = false;
   /** A popup is showing this tab's meter. */
   #metering = false;
   /** Last state applied: limiting live on the element path (enabled and not owned by HQ). */
@@ -82,9 +94,9 @@ class Limiter {
     WIRE_EVENTS.forEach(t => window.addEventListener(t, this.#onMediaEvent, opts));
     // `encrypted` doesn't bubble; capture phase still sees it (light DOM only — see #watchElement).
     if (CAPTURE_BLOCKS_EME) window.addEventListener('encrypted', this.#onEncrypted, opts);
-    document.addEventListener('fullscreenchange', () => {
-      if (document.fullscreenElement && this.#captureActive) this.#showFullscreenHint();
-    }, opts);
+    if (IS_TOP_FRAME) document.addEventListener('fullscreenchange', this.#onFullscreen, opts);
+    ['playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(t =>
+      window.addEventListener(t, () => this.#checkReachability(), opts));
     chrome.runtime.onMessage.addListener(this.#onMessage);
     this.#requestConfig();
   }
@@ -93,7 +105,7 @@ class Limiter {
   updateConfig(config) {
     const {
       enabled, limitDB, limiterStrength, limiterRelease,
-      captureActive, levelingEnabled, levelingProfile, metering
+      captureActive, captureSilent, levelingEnabled, levelingProfile, metering
     } = config;
 
     if (typeof enabled === 'boolean') this.#config.enabled = enabled;
@@ -103,6 +115,7 @@ class Limiter {
     if (typeof levelingEnabled === 'boolean') this.#config.levelingEnabled = levelingEnabled;
     if (levelingProfile !== undefined) this.#config.levelingProfile = levelingProfile;
     if (typeof captureActive === 'boolean') this.#captureActive = captureActive;
+    if (typeof captureSilent === 'boolean') this.#captureSilent = captureSilent;
     if (typeof metering === 'boolean') this.#metering = metering;
 
     this.#graphs.forEach(g => this.#applyGraph(g));
@@ -115,23 +128,59 @@ class Limiter {
       this.#scanDom(document);
     }
     this.#live = live;
+    this.#checkReachability();
     return Promise.allSettled([...this.#wiring]).then(() => { });
   }
 
   /**
    * Live: limiter on, leveling per profile, safety net on. Otherwise every node is transparent:
-   * protection off, or this tab owned by Best quality (never limit twice).
+   * protection off, or this tab captured by Best quality (never limit twice).
    * ponytail: MediaElementSource can't be undone, so bypassed graphs stay wired until reload.
    */
   #applyGraph(g) {
     const live = this.#config.enabled && !this.#captureActive;
     g.limiter.port.postMessage({
       type: 'config',
-      config: { ...this.#config, enabled: live, meter: live && this.#metering }
+      config: { ...this.#config, enabled: live, meter: live && this.#metering, watchSilence: live }
     });
     applyLeveling(g.leveling, g.makeup, live ? levelingProfileFor(this.#config) : null);
     applySafety(g.safety, live);
   }
+
+  /**
+   * Hardware DRM (Widevine L1 / PlayReady, on by default in Chrome 143+ on Windows) plays its sound
+   * from a Media Foundation process straight to the sound card: tab capture and Web Audio both get
+   * digital silence while the user hears full volume. No extension can limit that, so say so
+   * instead of showing "HQ". Verdict: a DRM element plays audibly, yet its path hears only zeros.
+   */
+  #checkReachability(confirmed = false) {
+    if (!extensionAlive()) return;
+    this.#drmElements.forEach(el => { if (!el.isConnected) this.#drmElements.delete(el); });
+    const audible = el => !el.paused && !el.ended && !el.muted && el.volume > 0 && !!el.mediaKeys;
+    const unreachable = this.#config.enabled && (this.#captureActive
+      ? this.#captureSilent && [...this.#drmElements].some(audible)
+      : [...this.#graphs].some(g => g.silent && audible(g.el)));
+    if (!unreachable || confirmed) {
+      clearTimeout(this.#unreachableTimer);
+      this.#unreachableTimer = null;
+    }
+    if (unreachable === this.#unreachable) return;
+    if (unreachable && !confirmed) {
+      this.#unreachableTimer ??= setTimeout(() => this.#checkReachability(true), UNREACHABLE_CONFIRM_MS);
+      return;
+    }
+    this.#unreachable = unreachable;
+    chrome.runtime.sendMessage({ type: 'mediaReachability', unreachable }).catch(() => { });
+  }
+
+  /** Captured tab: Chrome keeps player fullscreen inside the window, so ask for the window too. */
+  #onFullscreen = async () => {
+    const on = !!document.fullscreenElement;
+    if (!extensionAlive() || (on ? !this.#captureActive : !this.#windowFullscreen)) return;
+    this.#windowFullscreen = on;
+    const resp = await chrome.runtime.sendMessage({ type: 'playerFullscreen', on }).catch(() => null);
+    if (on && !resp?.success && document.fullscreenElement) this.#showFullscreenHint();
+  };
 
   /** Created on first use only: an idle AudioContext still holds an audio output stream. */
   #ensureContext() {
@@ -165,6 +214,7 @@ class Limiter {
 
   #onMediaEvent = event => {
     if (!extensionAlive()) return this.#orphan();
+    if (event.target instanceof HTMLMediaElement && event.target.mediaKeys) this.#drmElements.add(event.target);
     this.#connectElement(event.target);
   };
 
@@ -256,8 +306,12 @@ class Limiter {
 
       // source → leveling → makeup → lookahead limiter → safety → dest
       source.connect(leveling).connect(makeup).connect(limiter).connect(safety).connect(ctx.destination);
-      limiter.port.onmessage = event => this.#handleMeter(event.data);
-      const graph = { limiter, leveling, makeup, safety };
+      const graph = { el, limiter, leveling, makeup, safety, silent: false };
+      limiter.port.onmessage = ({ data }) => {
+        if (typeof data.silent !== 'boolean') return this.#handleMeter(data);
+        graph.silent = data.silent;
+        this.#checkReachability();
+      };
       this.#graphs.add(graph);
       this.#applyGraph(graph);
       this.#unwatchElement(el);
@@ -363,6 +417,10 @@ class Limiter {
   }
 
   #onMessage = (msg, _sender, sendResponse) => {
+    if (msg?.type === 'ping') {
+      sendResponse({ alive: true });
+      return;
+    }
     if (msg?.type !== 'setConfig') return;
     // Answer once newly wired graphs exist: the worker waits for that before releasing this
     // tab's capture on a Best quality handoff (bounded by its own timeout).

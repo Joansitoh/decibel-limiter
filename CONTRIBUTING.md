@@ -141,7 +141,7 @@ what users hear, also test by hand and say in the PR which of these you covered:
 - [ ] Chromium, Best quality: a video site (e.g. YouTube) with the ceiling low enough to hear limiting.
 - [ ] Chromium, Fullscreen-friendly: same site, including the player's own fullscreen button.
 - [ ] Firefox (Fullscreen-friendly): same site, plus one DRM site if you touched `content.js`.
-- [ ] Switching tabs while two tabs play (only one may hold Best quality; the other stays protected).
+- [ ] Two tabs playing at once, both on Best quality, and switching between them.
 - [ ] `tests/test-audio.html`: sudden peaks are never heard above the ceiling, no clicks or dropouts.
 
 ## Commits

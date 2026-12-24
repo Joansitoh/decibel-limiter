@@ -19,7 +19,7 @@ JavaScript, no framework, no bundler, no runtime dependencies. What ships is exa
 | `extension/js/limiter-processor.js` | The limiter (`LookaheadLimiter`, pure and Node-testable) and its `AudioWorkletProcessor` |
 | `extension/js/content.js` | Fullscreen-friendly path: one graph per `<audio>`/`<video>`, Firefox DRM rule |
 | `extension/js/offscreen.js` | Best quality path: graph for the captured tab stream (Chromium only) |
-| `extension/js/background/` | Service worker: `main.js` (handlers), `storage.js` (config resolution), `capture.js` (tab capture ownership) |
+| `extension/js/background/` | Service worker: `main.js` (handlers), `storage.js` (config resolution), `capture.js` (tab capture, one per tab) |
 | `extension/js/popup/` | Popup ES modules: `main.js` (events), `ui.js` (painting), `config.js`, `format.js`, `theme.js` |
 | `extension/_locales/` | Every user-facing string (`en`, `es`) |
 | `tests/verify-tab-handoff.mjs` | Main unit check (`npm test`); also runs `tests/limiter-processor.test.js` |

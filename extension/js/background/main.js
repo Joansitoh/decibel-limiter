@@ -38,7 +38,7 @@ chrome.runtime.onStartup.addListener(() => {
 async function hydrateActiveTab() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (tab?.id != null) await applyConfigToTab(tab.id, { force: false });
+    if (tab?.id != null) await applyConfigToTab(tab.id);
   } catch (err) {
     console.warn('hydrateActiveTab', err);
   }
@@ -84,10 +84,10 @@ async function tabState(tabId, cfg, hostHint = null) {
     domainSaved: !!(host && domains[host]),
     hqSupported: HQ_SUPPORTED,
     captureActive: tabId != null && activeCaptures.has(tabId),
-    // Which tab really holds Best quality (null = none) — "on another tab" must not be a guess.
-    hqTabId: hqOwner(),
-    // Best quality failed to start here; the popup offers a retry instead of "on another tab".
-    hqBlocked: tabId != null && captureBlocked.has(tabId),
+    // Why Best quality isn't running here although it's wanted: null | 'invoke' | 'failed'.
+    hqError: captureErrors.get(tabId) ?? null,
+    // The page is playing audio no extension can limit (hardware DRM).
+    unreachable: unreachableTabs.has(tabId),
     metering: tabId != null && isMetered(tabId)
   };
 }
@@ -96,22 +96,24 @@ async function tabState(tabId, cfg, hostHint = null) {
 async function resolveAndPin(tabId, host) {
   const cfg = await getTabConfig(tabId, { host });
   // tabs.url is often opaque without host_permissions, so without this pin, Enable
-  // only "appears" after the popup grants activeTab.
-  if (cfg.enabled || wantsCapture(cfg)) await setTabConfig(tabId, cfg);
+  // only "appears" after the popup grants activeTab. An existing session is re-pinned even when
+  // off: it may belong to the site this tab was on before.
+  if (cfg.enabled || await hasTabConfig(tabId)) await setTabConfig(tabId, cfg, resolveHost(host, await tabHost(tabId)));
   return cfg;
 }
 
 /** Persist a tab's config to its scope (global or site memory), then apply it. */
 async function saveAndApply(tabId, cfg) {
-  await setTabConfig(tabId, cfg);
+  const host = await tabHost(tabId);
+  await setTabConfig(tabId, cfg, host);
   if (cfg.global) {
     const { captureEnabled: _c, ...g } = cfg;
     await setGlobalConfig({ ...g, global: true });
-  } else {
-    const host = await tabHost(tabId);
-    if (host) await setDomainConfig(host, cfg);
+    await applyConfigToAllTabs(tabId);
+    return;
   }
-  await applyConfigToTab(tabId, { force: true });
+  if (host) await setDomainConfig(host, cfg);
+  await applyConfigToTab(tabId, { retry: true });
 }
 
 async function toggleEnabled(tabId) {
@@ -156,10 +158,13 @@ const handlers = {
     // Only the top frame speaks for the tab's site: an embedded player (youtube.com inside a
     // news page) must not load or pin its own site memory onto the tab.
     if (sender.frameId) return { success: true, ...(await tabState(tabId, await getTabConfig(tabId))) };
+    // A new document: whatever the previous page couldn't hand over is gone.
+    unreachableTabs.delete(tabId);
+    captureErrors.delete(tabId);
     // Content script always knows its host; use that to restore domain memory immediately.
     const state = await tabState(tabId, await resolveAndPin(tabId, msg.host), msg.host);
     // Badge + capture/element after responding (avoid racing the content getConfig path)
-    setTimeout(() => applyConfigToTab(tabId, { force: false })
+    setTimeout(() => applyConfigToTab(tabId)
       .catch(err => console.warn('pageReady apply failed', err)));
     return { success: true, ...state };
   },
@@ -176,23 +181,54 @@ const handlers = {
         await chrome.storage.local.set({ enableCount: enableCount + 1 });
       }
 
-      await setTabConfig(tabId, nextConfig);
+      const host = resolveHost(msg.host, null) || (await tabHost(tabId));
+      await setTabConfig(tabId, nextConfig, host);
 
       if (nextConfig.global) {
         const { captureEnabled: _c, ...globalCfg } = nextConfig;
         await setGlobalConfig({ ...globalCfg, global: true });
       } else {
         await clearGlobalConfig();
-        const host = resolveHost(msg.host, null) || (await tabHost(tabId));
         if (host) await setDomainConfig(host, nextConfig);
       }
       // Global on, or just turned off: every tab's effective config changed, refresh them all.
-      if (nextConfig.global || wasGlobal) await rebalanceCaptures(tabId, { force: true, refreshAll: true });
-      else await applyConfigToTab(tabId, { force: true });
+      if (nextConfig.global || wasGlobal) await applyConfigToAllTabs(tabId);
+      else await applyConfigToTab(tabId, { retry: true });
     } catch (err) {
       console.warn('setConfig handler error', err);
     }
     return { success: true, ...(await tabState(tabId, await getTabConfig(tabId, { host: msg.host }), msg.host)) };
+  },
+
+  // Polled by the open popup: capture may start, fail or end while it is on screen.
+  async tabStatus(msg, tabId) {
+    if (tabId == null) return { success: false };
+    const [state, pageReached] = await Promise.all([
+      getTabConfig(tabId, { host: msg.host }).then(cfg => tabState(tabId, cfg, msg.host)),
+      chromeAsync.pingTab(tabId)
+    ]);
+    return { ...state, pageReached };
+  },
+
+  // The popup opened on this tab: that is the invocation tabCapture was waiting for. Unlike
+  // setConfig this writes nothing, so just looking at the popup never changes site memory.
+  async retryCapture(msg, tabId) {
+    if (tabId == null) return { success: false };
+    await applyConfigToTab(tabId, { retry: true });
+    return { success: true, ...(await tabState(tabId, await getTabConfig(tabId, { host: msg.host }), msg.host)) };
+  },
+
+  // Content script: the page plays (or stopped playing) audio the browser won't hand over.
+  async mediaReachability(msg, tabId) {
+    if (tabId == null) return;
+    if (msg.unreachable) unreachableTabs.add(tabId);
+    else unreachableTabs.delete(tabId);
+    applyBadge(tabId, await getTabConfig(tabId));
+  },
+
+  async playerFullscreen(msg, tabId) {
+    if (tabId == null) return { success: false };
+    return { success: await setPlayerFullscreen(tabId, !!msg.on) };
   },
 
   async forgetDomain(msg, tabId) {
@@ -215,7 +251,7 @@ const handlers = {
       // Merge: imported sites win, sites not in the file are kept.
       await setDomainConfigs({ ...(await getDomainConfigs()), ...sanitizeImportedDomains(p.domain_configs) });
     }
-    await rebalanceCaptures(null, { refreshAll: true });
+    await applyConfigToAllTabs();
     return { success: true };
   },
 
@@ -262,16 +298,20 @@ const handlers = {
     if (Number.isInteger(msg.tabId)) await onCaptureEnded(msg.tabId);
   },
 
+  // A captured stream went purely digital-silent, or came back. The content script combines it
+  // with "is a DRM video playing?" to tell silence from audio that bypasses the browser.
+  async 'capture-silent'(msg) {
+    const { tabId } = msg;
+    if (!activeCaptures.has(tabId)) return;
+    if (msg.silent) silentCaptures.add(tabId);
+    else silentCaptures.delete(tabId);
+    void pushConfigToTab(tabId, await getTabConfig(tabId));
+  },
+
   // Used by the manual HQ e2e (tests/e2e/hq-manual.spec.mjs).
   async startTabCapture(_msg, tabId) {
     if (tabId == null) return { success: false };
-    await runExclusive(() => startTabCapture(tabId));
-    return { success: true };
-  },
-
-  async stopTabCapture(_msg, tabId) {
-    if (tabId == null) return { success: false };
-    await runExclusive(() => stopTabCapture(tabId));
+    await runForTab(tabId, () => startTabCapture(tabId));
     return { success: true };
   }
 };
@@ -321,6 +361,7 @@ chrome.commands?.onCommand?.addListener(async (command) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   meterLevels.delete(tabId);
   lastPopupNotify.delete(tabId);
+  await setPlayerFullscreen(tabId, false).catch(() => { }); // closed mid-film: give the window back
   await removeTabConfig(tabId);
   await onCaptureTabClosed(tabId);
 });
@@ -330,7 +371,7 @@ chrome.tabs.onReplaced?.addListener(async (addedTabId, removedTabId) => {
   try {
     const key = `tab_cfg_${removedTabId}`;
     const data = await chrome.storage.local.get(key);
-    if (data[key]) await setTabConfig(addedTabId, data[key]);
+    if (data[key]) await setTabConfig(addedTabId, data[key], data[key].host);
     await removeTabConfig(removedTabId);
     await onCaptureTabClosed(removedTabId);
     await applyConfigToTab(addedTabId);
@@ -342,8 +383,7 @@ chrome.tabs.onReplaced?.addListener(async (addedTabId, removedTabId) => {
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   (async () => {
     await resolveAndPin(tabId);
-    // Same path as setConfig — badge + capture/element soft-handoff (passive, do not steal active capture)
-    await applyConfigToTab(tabId, { force: false });
+    await applyConfigToTab(tabId);
   })().catch(err => console.warn('onActivated apply failed', err));
 });
 
@@ -353,16 +393,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
     // and the capture follows the tab across navigations anyway. If the new page shouldn't have
     // Best quality, the 'complete' apply below releases it.
     if (changeInfo.status === 'loading') meterLevels.delete(tabId);
-    // Audible tab that wants HQ may claim Best quality if no tab is currently capturing
-    if (typeof changeInfo.audible === 'boolean') {
-      await rebalanceCaptures(changeInfo.audible ? tabId : null, { force: false });
-      return;
-    }
-    if (changeInfo.status !== 'complete' && !changeInfo.url) return;
+    if (changeInfo.status !== 'complete' && !changeInfo.url && !changeInfo.audible) return;
     // When Chrome exposes changeInfo.url, seed domain memory before apply
     // (often missing without host_permissions — content pageReady is the fallback).
     const hostHint = changeInfo.url ? hostFromUrl(changeInfo.url) : null;
     if (hostHint) await resolveAndPin(tabId, hostHint);
-    await applyConfigToTab(tabId, { force: false });
-  } catch (_) { /* ignore */ }
+    await applyConfigToTab(tabId);
+  } catch (_) { /* tab gone */ }
 });

@@ -28,7 +28,7 @@
     "description": "Power switch label when disabled"
   },
   "powerOnLabel": {
-    "message": "Protecting",
+    "message": "Protection on",
     "description": "Power switch label when enabled"
   },
   "mainToggleTitle": {
@@ -48,7 +48,7 @@
     "description": "Popover title"
   },
   "pathBestDesc": {
-    "message": "Captures the whole tab so peaks are stopped before you hear them. Only one tab gets Best quality at a time — others stay protected in Fullscreen-friendly mode. Player fullscreen may need F11.",
+    "message": "Limits everything this tab plays, including games and web audio, and works on several tabs at once. The browser only allows it after you open this popup (or use a shortcut) on the tab. Until then, its video and audio players are already protected.",
     "description": "Popover body"
   },
   "closeLabel": {
@@ -104,29 +104,9 @@
     "message": "Peaks only",
     "description": "Status mode when leveling is off"
   },
-  "statusPathPaused": {
-    "message": "Best quality paused",
-    "description": "Status-line path fragment when HQ could not start here"
-  },
   "reductionLabel": {
     "message": "Reduction",
     "description": "How much the limiter is turning the sound down right now"
-  },
-  "statusPathStandby": {
-    "message": "Best quality on another tab",
-    "description": "Path fragment when HQ is on another tab"
-  },
-  "statusPathUnavailable": {
-    "message": "Best quality paused — tap to resume",
-    "description": "Path fragment when HQ wants to run here but could not start"
-  },
-  "statusPathFailed": {
-    "message": "Best quality couldn't start here",
-    "description": "Status-line path fragment when starting HQ on this tab failed (protected by the element path meanwhile)"
-  },
-  "statusPathFailedRetry": {
-    "message": "Best quality couldn't start here — tap to retry",
-    "description": "Clickable path chip when starting HQ on this tab failed"
   },
   "backupLabel": { "message": "Backup", "description": "Export/import section" },
   "behaviorLabel": { "message": "Behavior", "description": "Leveling/global section" },
@@ -160,7 +140,7 @@
     "description": "Tour step even volume"
   },
   "coachmarkBestQuality": {
-    "message": "Best quality stops peaks before you hear them. Use Fullscreen-friendly if you need the player's fullscreen.",
+    "message": "Best quality limits everything the tab plays. Fullscreen-friendly works only on the page's video and audio players, without capturing the tab.",
     "description": "Tour step HQ"
   },
   "coachmarkGlobalToggle": {
@@ -172,7 +152,7 @@
   "coachmarkSkip": { "message": "Skip tour", "description": "Leave the first-run tour now; it won't show again" },
   "coachmarkTourLabel": { "message": "Quick tour", "description": "Accessible name of the first-run tour dialog" },
   "fullscreenHint": {
-    "message": "Best quality is on — player fullscreen stays limited. Press F11 for true fullscreen, or switch to Fullscreen-friendly in Settings.",
+    "message": "Best quality is on and the window couldn't go fullscreen. Press F11, or switch to Fullscreen-friendly.",
     "description": "In-page fullscreen notice"
   },
   "commandToggleEnabled": {
@@ -182,5 +162,16 @@
   "commandCycleScenario": {
     "message": "Cycle scenario (Night / Balanced / Social / Music)",
     "description": "Keyboard command description"
-  }
+  },
+  "noticeDrmTitle": { "message": "This video's sound can't be limited" },
+  "noticeDrmBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Set “Hardware Secure Decryption” to Disabled and restart the browser. Maximum video resolution may drop." },
+  "noticeDrmAction": { "message": "Open that setting" },
+  "noticeReloadTitle": { "message": "Reload this page to protect it" },
+  "noticeReloadBody": { "message": "It was open before the extension was installed or updated." },
+  "noticeReloadAction": { "message": "Reload" },
+  "noticeFailedTitle": { "message": "Best quality couldn't start" },
+  "noticeFailedBody": { "message": "The page's video and audio players are still protected." },
+  "noticeFailedAction": { "message": "Try again" },
+  "statusUnprotected": { "message": "Not protected right now" },
+  "noticeDrmEdgeBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Edge has no setting to avoid it. Try this site in Chrome or Firefox." }
 }

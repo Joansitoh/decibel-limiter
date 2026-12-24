@@ -24,7 +24,7 @@
   --font: "Outfit", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   --w: 380px;
-  --h: 560px;
+  --h: 600px; /* the most Chrome gives a popup */
 
   --bg: #f4f5f5;
   --surface: #ffffff;
@@ -44,6 +44,8 @@
   --coral-ink: #d96500;
   --coral-soft: rgba(255, 120, 10, 0.14);
   --on-coral: #ffffff;
+  --warn-soft: #fdf3d3;
+  --warn-line: #d9a514;
   --shadow: 0 8px 24px rgba(17, 18, 23, 0.1);
   --scrim: rgba(17, 18, 23, 0.55);
   --glow: 0 0 10px rgba(255, 120, 10, 0.18);
@@ -69,6 +71,8 @@
     --coral-ink: #ffb375;
     --coral-soft: rgba(255, 152, 48, 0.16);
     --on-coral: #1a0c02;
+    --warn-soft: #2e2610;
+    --warn-line: #8a6a12;
     --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
     --scrim: rgba(0, 0, 0, 0.65);
     --glow: 0 0 12px rgba(255, 120, 10, 0.22);
@@ -94,6 +98,8 @@
   --coral-ink: #ffb375;
   --coral-soft: rgba(255, 152, 48, 0.16);
   --on-coral: #1a0c02;
+  --warn-soft: #2e2610;
+  --warn-line: #8a6a12;
   --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   --scrim: rgba(0, 0, 0, 0.65);
     --glow: 0 0 12px rgba(255, 120, 10, 0.22);
@@ -296,6 +302,36 @@
   .icon-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
   .icon-btn.sm { width: 30px; height: 30px; font-size: 18px; line-height: 1; }
   
+  /* ——— Notice: something needs the user (hardware DRM, page to reload, HQ failed) ——— */
+  .notice {
+    flex-shrink: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--warn-line);
+    background: var(--warn-soft);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .notice[hidden] { display: none; }
+  .notice strong { font-size: 13px; font-weight: 650; }
+  .notice p { margin: 2px 0 8px; color: var(--ink-2); text-wrap: pretty; }
+  .notice-action {
+    padding: 5px 12px;
+    border: 1px solid var(--warn-line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .notice-action[hidden] { display: none; }
+  .notice:has(.notice-action[hidden]) p { margin-bottom: 0; }
+  .notice-action:hover { background: var(--surface-2); }
+  .notice-action:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  /* Nothing is being limited: the meter must not look as if it were. */
+  body.is-unprotected .tube, body.is-unprotected .level { opacity: 0.45; }
+
   /* Two columns: fader | controls */
   .stage {
     display: grid;
@@ -532,10 +568,11 @@
   .level .mono { font-size: 40px; letter-spacing: -0.05em; transition: color 0.12s linear; }
   .level .unit { font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
   
+  .readout-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .gain {
-    margin: 6px 0 0;
-    min-height: 1.2em;
-    font-size: 12px;
+    margin: 0;
+    font-size: 11px;
+    white-space: nowrap;
     color: var(--ink-2);
     line-height: 1.2;
     opacity: 0;

@@ -63,7 +63,8 @@ no build step: load the `extension/` folder as an unpacked extension.
 4. Optionally switch the audio path with the chip at the bottom of the popup.
 
 The badge on the icon shows `HQ` when Best quality is active on the tab and `ON` when it's protected inside the
-page. Only one tab at a time can use Best quality; other tabs stay protected in Fullscreen-friendly mode.
+page. Any number of tabs can use Best quality at once. `!` means the page is playing audio no extension can limit
+(hardware DRM, see [Troubleshooting](#troubleshooting)).
 
 | Ceiling | Feels like |
 |---|---|
@@ -84,7 +85,7 @@ page or tab audio → Even volume (optional) → lookahead limiter (AudioWorklet
 - The limiter buffers four 128-sample blocks (about 10.7 ms at 48 kHz). Each block's required gain is known before
   it plays, so attack is instant and the output never exceeds the ceiling.
 
-The full picture (config resolution, the one-tab Best quality rule, messages, Firefox specifics) is in
+The full picture (config resolution, how Best quality starts on each tab, messages, Firefox specifics) is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Privacy
@@ -107,14 +108,27 @@ stored locally with `chrome.storage` and only leave your computer if you export 
 - Make sure something is playing and the tab isn't muted.
 - Reload the page after installing or updating the extension.
 - On Best quality, open the popup on that tab once: the browser only allows tab capture after you invoke the
-  extension there. If another tab already has Best quality, this one is protected in Fullscreen-friendly mode.
+  extension there. Until then the tab is protected in Fullscreen-friendly mode.
+.
+</details>
+
+<details>
+<summary><strong>Netflix or another DRM site isn't limited (badge <code>!</code>)</strong></summary>
+
+With hardware DRM, on by default in Chrome 143+ on Windows, the video's audio goes from a system process straight to
+the sound card. It never passes through the browser, so neither audio path (nor any other extension) can touch it.
+Whether a site uses it depends on your PC, the browser and the title, so it can work one day and not the next.
+
+In Chrome, open `chrome://flags/#enable-hardware-secure-decryption`, set it to **Disabled** and restart the browser:
+the site falls back to software DRM, which can be limited. The maximum video resolution may drop. In Edge, sites may
+still pick PlayReady, which always plays this way; use Chrome or Firefox there.
 </details>
 
 <details>
 <summary><strong>The player's fullscreen button doesn't work well</strong></summary>
 
-Tab capture can conflict with player fullscreen. Switch that site to **Fullscreen-friendly** with the chip at the
-bottom of the popup (it's remembered per site), or use the browser's fullscreen (F11).
+On Best quality the extension makes the window fullscreen together with the player. If something still looks wrong,
+switch that site to **Fullscreen-friendly** with the chip at the bottom of the popup (it's remembered per site).
 </details>
 
 <details>

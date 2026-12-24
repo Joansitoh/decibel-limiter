@@ -1,4 +1,5 @@
 import path from 'path';
+import crypto from 'crypto';
 import http from 'http';
 import fs from 'fs';
 import { execFile } from 'child_process';
@@ -33,6 +34,24 @@ function prepareHqExtensionHarness() {
     }
   };
   fs.writeFileSync(mfPath, JSON.stringify(mf, null, 2));
+  return dest;
+}
+
+/**
+ * Real tabCapture without a user gesture: Chromium lets one extension id skip the "has been
+ * invoked" rule with --allowlisted-extension-id. The id comes from the manifest key, so a copy of
+ * the extension gets a fixed one. Production manifest is not modified.
+ */
+const CAPTURE_KEY = crypto.createHash('sha512').update('decibel-limiter e2e').digest('base64');
+export const CAPTURE_EXTENSION_ID = [...crypto.createHash('sha256').update(Buffer.from(CAPTURE_KEY, 'base64')).digest('hex').slice(0, 32)]
+  .map(c => String.fromCharCode(97 + parseInt(c, 16))).join('');
+
+function prepareCaptureExtension(outputDir) {
+  const dest = path.join(outputDir, 'extension-capture');
+  fs.cpSync(extensionPath, dest, { recursive: true });
+  const mfPath = path.join(dest, 'manifest.json');
+  const mf = JSON.parse(fs.readFileSync(mfPath, 'utf8'));
+  fs.writeFileSync(mfPath, JSON.stringify({ ...mf, key: CAPTURE_KEY }, null, 2));
   return dest;
 }
 
@@ -170,16 +189,22 @@ async function activeTabId(context) {
 }
 
 export const test = base.extend({
+  /** test.use({ allowCapture: true }): real Best quality, no user gesture needed. */
+  allowCapture: [false, { option: true }],
+
   // Disable default context; we launch our own with the extension.
-  context: async ({}, use, testInfo) => {
-    const ext =
-      testInfo.project.name === 'hq-manual'
+  context: async ({ allowCapture }, use, testInfo) => {
+    const ext = allowCapture
+      ? prepareCaptureExtension(testInfo.outputPath())
+      : testInfo.project.name === 'hq-manual'
         ? prepareHqExtensionHarness()
         : extensionPath;
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       headless: false,
+      ...(allowCapture ? { viewport: null, ignoreDefaultArgs: ['--mute-audio'] } : {}),
       args: [
+        ...(allowCapture ? [`--allowlisted-extension-id=${CAPTURE_EXTENSION_ID}`] : []),
         `--disable-extensions-except=${ext}`,
         `--load-extension=${ext}`,
         '--autoplay-policy=no-user-gesture-required'

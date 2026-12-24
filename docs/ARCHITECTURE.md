@@ -10,7 +10,7 @@ How Decibel Limiter works inside, for people changing it. For setup, tests and t
 - [The lookahead limiter](#the-lookahead-limiter)
 - [Scenarios and recovery presets](#scenarios-and-recovery-presets)
 - [Configuration and storage](#configuration-and-storage)
-- [Best quality ownership (one tab at a time)](#best-quality-ownership-one-tab-at-a-time)
+- [Best quality on each tab](#best-quality-on-each-tab)
 - [Messages](#messages)
 - [Firefox](#firefox)
 - [Permissions](#permissions)
@@ -31,12 +31,12 @@ extension/
 ├── js/presets.js            Single source of truth: scenarios, presets, defaults, config migration, host helpers
 ├── js/limiter-processor.js  AudioWorklet: LookaheadLimiter (pure, unit-tested) + LimiterProcessor wrapper
 ├── js/content.js            Content script: "Fullscreen-friendly" path, one graph per <audio>/<video>
-├── js/offscreen.js          Offscreen document: "Best quality" path, processes the captured tab stream
+├── js/offscreen.js          Offscreen document: "Best quality" path, one graph per captured tab
 ├── offscreen.html
 ├── js/background/
 │   ├── main.js              Service worker entry: message handlers, shortcuts, tab lifecycle, metering relay
 │   ├── storage.js           Config resolution and chrome.storage access (tab / site / global)
-│   └── capture.js           tabCapture ownership, rebalancing, badge, pushing config to tabs
+│   └── capture.js           tabCapture per tab, badge, pushing config to tabs, player fullscreen
 ├── js/popup/                Popup (ES modules)
 │   ├── main.js              Popup class: wires events, coalesces saves, meter loop
 │   ├── ui.js                DOM painting, animation (GSAP), sheets, coachmarks
@@ -63,9 +63,9 @@ instead of destructuring it at the top level.
 | Where it runs | Offscreen document | Content script, inside the page |
 | Source | `chrome.tabCapture` stream of the whole tab | `createMediaElementSource()` per `<audio>`/`<video>` |
 | Coverage | Everything the tab plays, including Web Audio and MSE/DRM players | Media elements in every frame (open shadow roots included); not cross-origin media without CORS, not `new Audio()` never added to the page |
-| Player fullscreen | The browser may need F11 (tab capture limitation) | Works normally |
+| Player fullscreen | The extension makes the window fullscreen too | Works normally |
 | Browsers | Chromium only | Chromium and Firefox |
-| Badge | `HQ` | `ON` |
+| Badge | `HQ` | `ON` (`!` on either path when the audio bypasses the browser) |
 
 The path is a user preference, independent of the scenario. Scenarios change only the sound.
 
@@ -154,7 +154,7 @@ All state lives in `chrome.storage.local`:
 
 | Key | Contents | Lifetime |
 |---|---|---|
-| `tab_cfg_<tabId>` | The tab's current session config | Removed when the tab closes; orphans pruned on startup |
+| `tab_cfg_<tabId>` | The tab's current session config, and the `host` it was saved on | Removed when the tab closes; orphans pruned on startup |
 | `domain_configs` | `{ host: config }` site memory | Until the user forgets the site |
 | `global_config` | Config used everywhere when "Apply to all sites" is on | Until turned off |
 | `enableCount`, `reviewPrompt` | Local counter for the one-time review prompt | Permanent |
@@ -165,45 +165,57 @@ The popup theme is in the popup's `localStorage` (`dl_theme`). Nothing is sent a
 `resolveTabConfig()` (in `background/storage.js`) picks the effective config in this order:
 
 1. **Global**: if "Apply to all sites" is on (the tab may still keep its own audio path).
-2. **Tab session**: if the tab already has a config. Exception: when site memory says *on* and the session says
+2. **Site memory of a new site**: the tab moved to a remembered site other than the session's `host`. Without memory
+   for it, the tab keeps its session.
+3. **Tab session**: if the tab already has a config. Exception: when site memory says *on* and the session says
    *off*, the site wins, so switching between tabs of the same site doesn't leave one unprotected.
-3. **Site memory** for the tab's host (`www.` stripped).
-4. **Defaults**.
+4. **Site memory** for the tab's host (`www.` stripped).
+5. **Defaults**.
 
 Without host permissions the service worker often can't read `tab.url`, so the content script sends
 `location.hostname` with `pageReady`, and the popup sends the host it sees.
 
-## Best quality ownership (one tab at a time)
+## Best quality on each tab
 
-The extension runs at most **one** tab capture. `background/capture.js`:
+Every tab that wants Best quality gets its own capture and its own audio graph. Chrome only refuses a *second*
+capture of the same tab; until 1.5.3 the extension allowed one captured tab in total, and tabs took it from each
+other. `background/capture.js`:
 
-- `rebalanceCaptures()` decides the owner and is **serialized** through one queue (`runExclusive`). Starting or
-  stopping a capture flips `tab.audible`, which fires `tabs.onUpdated` and another rebalance; run concurrently,
-  they raced.
-- **Nothing in that queue waits unboundedly.** Content pushes are fire-and-forget with a timeout
-  (`chromeAsync.sendMessageTab`), offscreen messages time out too (`chromeAsync.sendRuntime`). A tab with an
-  `alert()` open, a hung renderer or a page paused in DevTools never answers; it used to stall every later Best
-  quality change for the life of the worker.
-- **The offscreen document is the source of truth.** `activeCaptures` only mirrors which tab it processes, and
-  `syncCaptureState()` rebuilds it (`capture-state`) on every worker start and after a failed start. Message
-  handlers wait for that (`captureStateReady`) before reading state.
-- `pickHqOwner()` chooses, in order: the tab the user just acted on (`force`), the current owner if it still wants
-  Best quality, the preferred tab, then the best-scoring tab (audible +100, active +50). Tabs in `captureBlocked`
-  (capture failed there) are not candidates until the user acts on them again.
-- **Claim before release.** The new owner's stream id is fetched first (it fails fast without an invocation),
-  the old owner is told to wire its element graphs while still captured, and the offscreen document builds the
-  new graph completely before it drops the old one. A failed claim leaves Best quality where it was.
-- Only a change of owner (or `refreshAll`: global mode, import) refreshes every tab; other rebalances touch just
-  the tabs involved.
-- Every other tab that wants Best quality is protected by the element path instead (**soft handoff**). Its badge
-  and popup say "Best quality on another tab".
-- `tabCapture` needs the extension to have been invoked on the tab (opening the popup or a keyboard shortcut).
-  When it fails the tab falls back to the element path, the popup says "couldn't start here — tap to retry", and
-  opening the popup on that tab retries.
-- A capture follows its tab across navigations: `status: 'loading'` also fires for SPA navigations (verified in
-  Edge on `history.pushState`), so it is not a reason to stop. A capture stops when its tab closes, when the tab
-  no longer wants Best quality, or when the stream ends on its own (the offscreen document sends
-  `capture-ended`).
+- `applyConfigToTab()` makes one tab match its config: start, update or stop its capture, then badge and push. It
+  is **serialized per tab** (`runForTab`), because starting or stopping a capture flips `tab.audible`, which fires
+  `tabs.onUpdated` and another apply. Tabs never wait for each other.
+- **Nothing in a queue waits unboundedly.** Content pushes and offscreen messages time out
+  (`chromeAsync.sendMessageTab` / `sendRuntime`): a tab with an `alert()` open or paused in DevTools never answers.
+- `tabCapture` needs the extension to have been **invoked on the tab** (popup or keyboard shortcut); no permission
+  replaces that. Until then `captureErrors` says `'invoke'`, the element path protects the tab, and every tab event
+  tries again (it fails fast). Opening the popup sends `retryCapture`. The browser forgets the invocation on
+  cross-origin navigations, but a running capture survives them.
+- Any other error is `'failed'`: not retried until the user acts on the tab or a new page loads.
+- **The offscreen document is the source of truth.** `activeCaptures` only mirrors it, and `syncCaptureState()`
+  rebuilds it (`capture-state`) on every worker start, before any tab queue runs.
+- A capture ends when its tab closes, when the tab no longer wants Best quality (its element graphs are wired
+  first), or when the stream ends on its own (`capture-ended`). `status: 'loading'` is not a reason: SPA navigations
+  fire it too.
+- A captured tab counts as visible for the browser, so its page isn't throttled in the background.
+
+### Player fullscreen
+
+Chrome keeps a captured tab's player fullscreen inside the window. The content script reports `fullscreenchange`
+(`playerFullscreen`), and the worker makes the window fullscreen and restores its previous state afterwards.
+
+### Audio that can't be limited (hardware DRM)
+
+Hardware-secure DRM on Windows (Widevine L1 in Chrome, `kHardwareSecureDecryption`, on by default since 143;
+PlayReady in Edge) is rendered by Media Foundation in its own process, straight to the audio device. Measured with
+PlayReady SL3000 and SL2000 in Edge 159: tab capture and `MediaElementSource` both get exact zeros while the speakers
+get full level. Software Widevine works on both paths.
+
+- The worklet reports input that has been **exactly zero** for 4 s, once, and once more when it comes back.
+- The content script combines it with "an element with `mediaKeys` is playing, not muted" (`#checkReachability`),
+  confirms for 2.5 s and sends `mediaReachability`. The badge turns to `!` and the popup explains what to do.
+- Chromium also has `kEncryptedMediaWebAudioRestriction` (off by default as of December 2026). If it is ever
+  enabled, `MediaElementSource` will output silence for **all** DRM media, and wiring it would mute the page: the
+  element path would then have to skip elements with `mediaKeys` on Chromium. Tab capture isn't affected.
 
 ### Metering
 
@@ -220,7 +232,12 @@ All messages are `{ type, ... }` over `chrome.runtime` / `chrome.tabs` messaging
 | Type | From → to | Purpose |
 |---|---|---|
 | `pageReady` | content (top frame) → background | Page loaded; returns the tab's config (host included) |
-| `getConfig` | popup/content (subframes) → background | Effective config + capture state for a tab (`hqTabId`, `hqBlocked`) |
+| `getConfig` | popup/content (subframes) → background | Effective config + capture state for a tab (`captureActive`, `hqError`, `unreachable`) |
+| `tabStatus` | popup → background | Same, plus `pageReached` (is our content script there?). Polled while the popup is open; writes nothing |
+| `retryCapture` | popup → background | The popup opened: start Best quality if the tab was waiting for it |
+| `ping` | background → content | Answers if the content script is alive |
+| `mediaReachability` | content → background | The page plays (or stopped playing) audio that bypasses the browser |
+| `playerFullscreen` | content → background | Player fullscreen on a captured tab, on/off |
 | `setConfig` | popup → background | Save and apply a config (sanitized by `sanitizeIncoming`) |
 | `setConfig` | background → content | Push config + `captureActive` + `metering` to every frame of the tab |
 | `forgetDomain` | popup → background | Remove site memory for a host |
@@ -229,9 +246,10 @@ All messages are `{ type, ... }` over `chrome.runtime` / `chrome.tabs` messaging
 | `updateDB` | content/offscreen → background | Meter level and gain reduction, only while metered. Replies `{ metering }`; relayed to the popup over its `meter:<tabId>` port at most every 33 ms |
 | `getCurrentDB` | popup → background | Loudest live level for the tab; leases metering for 3 s |
 | `start-capture` / `stop-capture` / `update-config` | background → offscreen | Drive the Best quality graph. `start-capture` carries the config because a stream id expires in seconds |
-| `capture-state` | background → offscreen | Which tab the offscreen document processes (`{ tabId }`), asked on every worker start |
+| `capture-state` | background → offscreen | Which tabs the offscreen document processes (`{ tabs: [{ tabId, silent }] }`), asked on every worker start |
+| `capture-silent` | offscreen → background | A captured stream went digitally silent, or came back |
 | `capture-ended` | offscreen → background | The captured stream ended without being stopped |
-| `startTabCapture` / `stopTabCapture` | test harness → background | Used only by `tests/e2e/hq-manual.spec.mjs` |
+| `startTabCapture` | test harness → background | Used only by `tests/e2e/hq-manual.spec.mjs` |
 
 Listeners must ignore message types they don't own and **return nothing** for them. Returning `true`, or calling
 `sendResponse`, from the wrong listener hijacks the reply meant for someone else (the popup only listens; it never
@@ -273,10 +291,11 @@ These must hold after any change. Most are covered by `npm test`.
 - Output never exceeds the ceiling, including the first block after start or reset.
 - No allocations in the worklet's per-block path.
 - `migrateConfig()` accepts any input and returns a valid config with the ceiling in −60…0 dBFS.
-- At most one tab capture at a time; rebalances stay serialized, and nothing in the queue waits without a timeout.
+- At most one capture per tab; its changes stay serialized, and nothing in a queue waits without a timeout.
 - Capture state is read from the offscreen document, never trusted from worker memory alone.
-- A failed Best quality claim never takes Best quality away from the tab that has it.
-- A tab is never limited twice for long (Best quality owner's element graphs are transparent; a handoff overlaps
+- A tab starting, failing or stopping Best quality never affects another tab.
+- Audio the extension can't reach is never shown as protected.
+- A tab is never limited twice for long (a captured tab's element graphs are transparent; a handoff overlaps
   both paths briefly on purpose, never leaves a gap).
 - The element path never mutes a page: no wiring of cross-origin media without CORS, of elements into a suspended
   context, or when the worklet can't load.

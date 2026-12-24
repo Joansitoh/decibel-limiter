@@ -74,10 +74,10 @@ assert(presets.migrateConfig({ limitDB: null }).limitDB === presets.DEFAULT_CONF
   assert(missing.length === 0, `all used i18n keys exist in en (missing: ${missing.join(', ') || 'none'})`);
 }
 
-function loadWorkerScripts({ offscreenTabId = null } = {}) {
+function loadWorkerScripts({ offscreenTabs = [] } = {}) {
   const captureCalls = [];
   // What the offscreen document really processes (survives "worker restarts" between sandboxes).
-  const offscreen = { tabId: offscreenTabId };
+  const offscreen = { tabs: new Set(offscreenTabs) };
   const hangingTabs = new Set(); // content scripts that never answer (alert() open, hung renderer)
   const chrome = {
     storage: {
@@ -94,7 +94,18 @@ function loadWorkerScripts({ offscreenTabId = null } = {}) {
         async remove(keys) {
           for (const k of (Array.isArray(keys) ? keys : [keys])) delete this._data[k];
         }
+      },
+      session: {
+        _data: {},
+        async get(key) { return { [key]: this._data[key] }; },
+        async set(obj) { Object.assign(this._data, obj); },
+        async remove(key) { delete this._data[key]; }
       }
+    },
+    windows: {
+      state: 'maximized',
+      async get(id) { return { id, state: this.state }; },
+      async update(_id, { state }) { this.state = state; }
     },
     tabs: {
       _tabs: new Map(),
@@ -134,9 +145,9 @@ function loadWorkerScripts({ offscreenTabId = null } = {}) {
       onStartup: { addListener() {} },
       async sendMessage(msg) {
         captureCalls.push(msg);
-        if (msg.type === 'start-capture') offscreen.tabId = msg.tabId;
-        if (msg.type === 'stop-capture' && (msg.tabId == null || msg.tabId === offscreen.tabId)) offscreen.tabId = null;
-        return { success: true, tabId: offscreen.tabId };
+        if (msg.type === 'start-capture') offscreen.tabs.add(msg.tabId);
+        if (msg.type === 'stop-capture') offscreen.tabs.delete(msg.tabId);
+        return { success: true, tabs: [...offscreen.tabs].map(tabId => ({ tabId, silent: false })) };
       },
       async getContexts() { return [{ contextType: 'OFFSCREEN_DOCUMENT' }]; }
     },
@@ -187,7 +198,7 @@ function loadWorkerScripts({ offscreenTabId = null } = {}) {
   run('background/storage.js', '\n;self.__storage = { getTabConfig, setTabConfig, tabHost, getDomainConfigs };');
   run(
     'background/capture.js',
-    '\n;self.__capture = { pickHqOwner, rebalanceCaptures, applyConfigToTab, get activeCaptures() { return activeCaptures; }, captureBlocked, badgeFor, applyBadge, captureStateReady, isMetered };'
+    '\n;self.__capture = { applyConfigToTab, applyConfigToAllTabs, activeCaptures, captureErrors, unreachableTabs, applyBadge, captureStateReady, isMetered, setPlayerFullscreen };'
   );
 
   return { sandbox, chrome, captureCalls, offscreen, hangingTabs };
@@ -199,7 +210,7 @@ const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('
 const { sandbox, chrome, captureCalls, offscreen, hangingTabs } = loadWorkerScripts();
 await sandbox.__capture.captureStateReady;
 assert(!!sandbox.__storage?.getTabConfig, 'getTabConfig wired');
-assert(!!sandbox.__capture?.pickHqOwner, 'pickHqOwner wired');
+assert(!!sandbox.__capture?.applyConfigToTab, 'applyConfigToTab wired');
 assert(!!sandbox.DLPresets?.wantsCapture, 'DLPresets on SW self');
 
 chrome.storage.local._data.domain_configs = {
@@ -232,72 +243,63 @@ chrome.tabs._tabs.set(3, { id: 3, url: 'https://youtube.com/watch?v=c', active: 
 const cfgC = await sandbox.__storage.getTabConfig(3);
 assert(cfgC.enabled === true, 'new tab inherits domain enabled');
 
-const owner = await sandbox.__capture.pickHqOwner(2);
-assert(owner === 2, `preferTabId wins HQ when no active capture (got ${owner})`);
-
-const ownerAudible = await sandbox.__capture.pickHqOwner(null);
-assert(ownerAudible === 1, `without prefer, audible tab wins (got ${ownerAudible})`);
-
-// Setup active capture on Tab 1
-sandbox.__capture.activeCaptures.set(1, { streamId: 'stream-1' });
+// --- Best quality is per tab: tabs never take it from each other ---
+const cap = sandbox.__capture;
+await cap.applyConfigToTab(1);
+await cap.applyConfigToTab(2);
+assert(cap.activeCaptures.has(1) && cap.activeCaptures.has(2) && offscreen.tabs.size === 2,
+  'two tabs have Best quality at the same time');
+assert(chrome.action.badges.get(1) === 'HQ' && chrome.action.badges.get(2) === 'HQ', 'both show the HQ badge');
 captureCalls.length = 0;
-chrome.tabs._tabs.get(1).active = false;
-chrome.tabs._tabs.get(2).active = true;
+await cap.applyConfigToTab(2, { retry: true });
+assert(!captureCalls.some(c => c.type === 'getMediaStreamId') && captureCalls.some(c => c.type === 'update-config' && c.tabId === 2),
+  'a tab already captured only gets its new config (asking again fails with "active stream")');
 
-// Passive rebalance on Tab 2 (e.g. switching tabs / onActivated)
-await sandbox.__capture.rebalanceCaptures(2, { force: false });
-assert(sandbox.__capture.activeCaptures.has(1), 'passive rebalance keeps active capture on tab 1');
-assert(!sandbox.__capture.activeCaptures.has(2), 'passive rebalance does not steal capture to tab 2');
-assert(chrome.action.badges.get(2) === 'ON', `badge ON on tab 2 while tab 1 holds HQ (got "${chrome.action.badges.get(2)}")`);
-
-// Explicit user action on Tab 2 (e.g. button click / setConfig / force: true)
-await sandbox.__capture.rebalanceCaptures(2, { force: true });
-assert(sandbox.__capture.activeCaptures.has(2), 'forced rebalance transfers capture to tab 2 on user button press');
-assert(!sandbox.__capture.activeCaptures.has(1), 'forced rebalance releases tab 1 capture');
-assert(
-  captureCalls.some(c => c.type === 'getMediaStreamId' && c.targetTabId === 2),
-  'getMediaStreamId requested for focused tab'
-);
-assert(chrome.action.badges.get(2) === 'HQ', `badge HQ on tab 2 after user action (got "${chrome.action.badges.get(2)}")`);
-
-// Forced claim that can't start (no invocation on that page): the current owner keeps Best
-// quality. The old code released it first and left no tab with HQ at all.
+// Chrome refuses until the user invokes the extension on that tab; the others are not affected.
 const realGetStreamId = chrome.tabCapture.getMediaStreamId;
-chrome.tabCapture.getMediaStreamId = async ({ targetTabId }) => {
-  if (targetTabId === 1) throw new Error('Extension has not been invoked for the current page');
-  return realGetStreamId.call(chrome.tabCapture, { targetTabId });
-};
-await sandbox.__capture.rebalanceCaptures(1, { force: true });
-assert(sandbox.__capture.activeCaptures.has(2) && offscreen.tabId === 2,
-  'failed forced claim keeps Best quality on the current owner');
-assert(sandbox.__capture.captureBlocked.has(1), 'failed tab is remembered as blocked');
-assert(await sandbox.__capture.pickHqOwner(null) === 2, 'passive pick keeps the owner');
+const refuse = message => { chrome.tabCapture.getMediaStreamId = async () => { throw new Error(message); }; };
+refuse('Extension has not been invoked for the current page (see activeTab permission).');
+await cap.applyConfigToTab(3);
+assert(cap.captureErrors.get(3) === 'invoke' && chrome.action.badges.get(3) === 'ON', 'not invoked yet: element path, badge ON');
+assert(cap.activeCaptures.has(1) && cap.activeCaptures.has(2), 'a tab that cannot start leaves the others alone');
 chrome.tabCapture.getMediaStreamId = realGetStreamId;
+await cap.applyConfigToTab(3);
+assert(cap.activeCaptures.has(3) && !cap.captureErrors.has(3), 'it starts by itself once Chrome allows it');
 
-// Unresponsive tab (alert() open): rebalances must still finish. They used to wait forever on
-// its content script, and every later Best quality change queued behind it.
-chrome.tabs._tabs.set(9, { id: 9, url: 'https://hung.example/', active: false, audible: false });
+// Other failures aren't retried on every tab event, only when the user acts.
+chrome.tabs._tabs.set(5, { id: 5, url: 'https://youtube.com/watch?v=e', active: false, audible: false });
+refuse('boom');
+await cap.applyConfigToTab(5);
+chrome.tabCapture.getMediaStreamId = realGetStreamId;
+await cap.applyConfigToTab(5);
+assert(!cap.activeCaptures.has(5), 'a real failure is not retried passively');
+await cap.applyConfigToTab(5, { retry: true });
+assert(cap.activeCaptures.has(5), 'the user acting on the tab retries it');
+
+// Unresponsive tab (alert() open): it must not hold up any other tab, nor its own capture.
+chrome.tabs._tabs.set(9, { id: 9, url: 'https://youtube.com/watch?v=h', active: false, audible: false });
 hangingTabs.add(9);
-const unblocked = await within(sandbox.__capture.rebalanceCaptures(3, { force: true, refreshAll: true }), 3000);
-assert(unblocked !== 'TIMEOUT' && sandbox.__capture.activeCaptures.has(3),
-  'a tab that never answers does not block a forced Best quality claim');
-const afterHung = await within(sandbox.__capture.rebalanceCaptures(2, { force: true }), 3000);
-assert(afterHung !== 'TIMEOUT' && sandbox.__capture.activeCaptures.has(2), 'the queue keeps working after it');
+const unblocked = await within(cap.applyConfigToAllTabs(), 3000);
+assert(unblocked !== 'TIMEOUT' && cap.activeCaptures.has(9), 'a tab that never answers does not block anything');
 hangingTabs.delete(9);
-chrome.tabs._tabs.delete(9);
+for (const id of [5, 9]) { // closed without their onRemoved: main.js isn't loaded yet
+  chrome.tabs._tabs.delete(id);
+  cap.activeCaptures.delete(id);
+  offscreen.tabs.delete(id);
+}
 
-const domainBefore = chrome.storage.local._data.domain_configs['youtube.com'].audioPath;
-chrome.tabCapture.getMediaStreamId = async () => { throw new Error('no gesture'); };
-sandbox.__capture.activeCaptures.clear();
-offscreen.tabId = null;
-sandbox.__capture.captureBlocked.clear();
-captureCalls.length = 0;
-await sandbox.__capture.rebalanceCaptures(2);
-assert(
-  chrome.storage.local._data.domain_configs['youtube.com'].audioPath === domainBefore,
-  'failed capture does not rewrite domain to element'
-);
-assert(chrome.action.badges.get(2) === 'ON', `soft handoff still shows ON badge (got "${chrome.action.badges.get(2)}")`);
+assert(chrome.storage.local._data.domain_configs['youtube.com'].audioPath === 'capture',
+  'failed captures never rewrite site memory');
+
+// --- Player fullscreen on a captured tab takes the window with it, and gives it back ---
+await cap.setPlayerFullscreen(2, true);
+assert(chrome.windows.state === 'fullscreen', 'captured player fullscreen makes the window fullscreen');
+await cap.setPlayerFullscreen(2, false);
+assert(chrome.windows.state === 'maximized', 'leaving it restores the window');
+chrome.windows.state = 'fullscreen';
+await cap.setPlayerFullscreen(2, true);
+await cap.setPlayerFullscreen(2, false);
+assert(chrome.windows.state === 'fullscreen', "the user's own F11 fullscreen is not undone");
 
 // Service worker message routing (main.js on top of the same scripts)
 vm.runInNewContext(fs.readFileSync(path.join(extJs, 'background', 'main.js'), 'utf8'), sandbox, { filename: 'main.js' });
@@ -316,7 +318,7 @@ assert(offState?.success === true && offState.enabled === false, 'setConfig retu
 const offPushed = id => chrome.tabs.pushed.some(p => p.tabId === id && p.msg.type === 'setConfig' && p.msg.enabled === false);
 assert([1, 2, 3].every(offPushed), 'global switch-off reaches every tab content script');
 
-assert(offState.hqTabId === null, `no HQ owner reported when nothing captures (got ${offState.hqTabId})`);
+assert(offscreen.tabs.size === 0, 'global switch-off releases every capture');
 
 // Leaving global mode: tabs whose own config is off must be told too (not just badge).
 await ask({ type: 'setConfig', tabId: 2, enabled: true, global: true, audioPath: 'element' });
@@ -326,13 +328,30 @@ chrome.tabs.pushed.length = 0;
 await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'element' });
 assert(chrome.tabs.pushed.some(p => p.tabId === 4 && p.msg.enabled === false), 'leaving global mode pushes off-state to disabled tabs');
 
-// Badge title tells "paused" from "on another tab" (and is i18n).
+// Audio that bypasses the browser (hardware DRM) must never look protected.
 await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'capture' });
-assert(/statusPathPaused/.test(chrome.action.titles.get(2)), `badge says paused when no tab captures (got ${chrome.action.titles.get(2)})`);
-sandbox.__capture.activeCaptures.set(1, { streamId: 'stream-1' });
-sandbox.__capture.applyBadge(2, await sandbox.__storage.getTabConfig(2), false);
-assert(/statusPathStandby/.test(chrome.action.titles.get(2)), 'badge says another tab only when one captures');
-sandbox.__capture.activeCaptures.clear();
+assert(chrome.action.badges.get(2) === 'HQ', 'badge HQ while captured');
+await ask({ type: 'mediaReachability', unreachable: true }, { tab: { id: 2 }, frameId: 0 });
+assert(chrome.action.badges.get(2) === '!' && (await ask({ type: 'getConfig', tabId: 2 })).unreachable === true,
+  'unreachable audio replaces the HQ badge and reaches the popup');
+await ask({ type: 'mediaReachability', unreachable: false }, { tab: { id: 2 }, frameId: 0 });
+assert(chrome.action.badges.get(2) === 'HQ', 'the badge comes back with the audio');
+
+// Site memory follows the site, not the tab.
+chrome.tabs._tabs.set(8, { id: 8, url: '', active: false, audible: false });
+chrome.storage.local._data.domain_configs = {
+  'youtube.com': presets.migrateConfig({ enabled: true, scenario: 'balanced' }),
+  'netflix.com': presets.migrateConfig({ enabled: true, scenario: 'night', limitDB: -26 }),
+  'quiet.com': presets.migrateConfig({ enabled: false })
+};
+const visit = host => ask({ type: 'pageReady', host }, { tab: { id: 8 }, frameId: 0 });
+await visit('youtube.com');
+assert((await visit('netflix.com')).scenario === 'night', 'moving to another remembered site loads its own settings');
+assert((await visit('quiet.com')).enabled === false && (await sandbox.__storage.getTabConfig(8)).enabled === false,
+  'a site remembered as off is off, also later when the worker cannot see the URL');
+await visit('youtube.com');
+assert((await visit('new.example')).enabled === true, 'a site without memory keeps the tab settings');
+chrome.tabs._tabs.delete(8);
 
 // Import merges site memory instead of replacing it.
 chrome.storage.local._data.domain_configs = { 'a.com': { enabled: true }, 'b.com': { enabled: true } };
@@ -340,10 +359,6 @@ await ask({ type: 'importSettings', payload: { domain_configs: { 'b.com': { enab
 const merged = chrome.storage.local._data.domain_configs;
 assert(merged['a.com']?.enabled === true && merged['b.com']?.enabled === false && merged['c.com'],
   'import merges sites (imported win, others kept)');
-sandbox.__capture.activeCaptures.set(1, { streamId: 'stream-1' });
-const viewFrom2 = await ask({ type: 'getConfig', tabId: 2 });
-assert(viewFrom2.hqTabId === 1 && viewFrom2.captureActive === false, 'getConfig reports the real HQ owner tab');
-sandbox.__capture.activeCaptures.clear();
 
 await ask({ type: 'setConfig', tabId: 2, enabled: true, global: true, scenario: 'night', audioPath: 'element' });
 await sandbox.cycleScenario(2);
@@ -353,20 +368,23 @@ assert(afterCycle.scenario === 'balanced',`shortcut scenario cycle persists in g
 // --- Best quality survives SPA navigation; ended streams and closed tabs release it ---
 {
   chrome.tabCapture.getMediaStreamId = realGetStreamId;
-  sandbox.__capture.captureBlocked.clear();
   await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'capture', host: 'youtube.com' });
   assert(sandbox.__capture.activeCaptures.has(2), 'setConfig claims Best quality on the tab');
   // pushState (YouTube's next video) fires status 'loading' — verified in Edge. It used to stop HQ.
   for (const fn of chrome.tabs.updatedListeners) await fn(2, { status: 'loading' });
-  assert(sandbox.__capture.activeCaptures.has(2) && offscreen.tabId === 2, 'SPA navigation keeps Best quality');
+  assert(sandbox.__capture.activeCaptures.has(2) && offscreen.tabs.has(2), 'SPA navigation keeps Best quality');
 
+  offscreen.tabs.delete(2);
+  refuse('Extension has not been invoked for the current page');
   await ask({ type: 'capture-ended', tabId: 2 });
-  assert(!sandbox.__capture.activeCaptures.has(2), 'a stream that ended on its own clears the owner');
+  assert(!sandbox.__capture.activeCaptures.has(2) && chrome.action.badges.get(2) === 'ON',
+    'a stream that ended on its own falls back to the element path');
+  chrome.tabCapture.getMediaStreamId = realGetStreamId;
 
   await ask({ type: 'setConfig', tabId: 2, enabled: true, global: false, audioPath: 'capture', host: 'youtube.com' });
   chrome.tabs._tabs.delete(2);
   for (const fn of chrome.tabs.removedListeners) await fn(2);
-  assert(!sandbox.__capture.activeCaptures.has(2) && offscreen.tabId !== 2, 'closing the owner tab stops its capture');
+  assert(!sandbox.__capture.activeCaptures.has(2) && !offscreen.tabs.has(2), 'closing a captured tab stops its capture');
   chrome.tabs._tabs.set(2, { id: 2, url: 'https://www.youtube.com/watch?v=b', active: true, audible: false });
 }
 
@@ -404,14 +422,14 @@ assert(afterCycle.scenario === 'balanced',`shortcut scenario cycle persists in g
 
 // --- Worker restart: the mirror is rebuilt from the offscreen document ---
 {
-  const restarted = loadWorkerScripts({ offscreenTabId: 1 });
-  restarted.chrome.tabs._tabs.set(1, { id: 1, url: 'https://a.example/', active: true, audible: true });
+  const restarted = loadWorkerScripts({ offscreenTabs: [1, 4] });
+  for (const id of [1, 4]) restarted.chrome.tabs._tabs.set(id, { id, url: 'https://a.example/', active: true, audible: true });
   await restarted.sandbox.__capture.captureStateReady;
-  assert(restarted.sandbox.__capture.activeCaptures.has(1),
-    'a restarted worker knows which tab the offscreen document still captures');
-  const gone = loadWorkerScripts({ offscreenTabId: 77 });
+  assert([1, 4].every(id => restarted.sandbox.__capture.activeCaptures.has(id)),
+    'a restarted worker knows every tab the offscreen document still captures');
+  const gone = loadWorkerScripts({ offscreenTabs: [77] });
   await gone.sandbox.__capture.captureStateReady;
-  assert(gone.sandbox.__capture.activeCaptures.size === 0 && gone.offscreen.tabId === null,
+  assert(gone.sandbox.__capture.activeCaptures.size === 0 && gone.offscreen.tabs.size === 0,
     'a capture of a tab that no longer exists is stopped');
 }
 

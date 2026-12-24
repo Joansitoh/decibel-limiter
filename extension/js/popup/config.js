@@ -33,6 +33,15 @@ export function persistConfig(tabId, config, host = null) {
   return swMessage({ type: 'setConfig', tabId, host, ...migrateConfig(config) });
 }
 
+/** Opening the popup is what lets Chrome capture this tab: start Best quality if it was waiting. */
+export function retryCapture(tabId, host = null) {
+  return swMessage({ type: 'retryCapture', tabId, host });
+}
+
+export function requestTabStatus(tabId, host = null) {
+  return swMessage({ type: 'tabStatus', tabId, host });
+}
+
 export function requestCurrentDB(tabId) {
   return swMessage({ type: 'getCurrentDB', tabId });
 }

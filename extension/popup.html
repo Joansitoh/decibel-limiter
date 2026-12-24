@@ -39,6 +39,12 @@
       </button>
     </header>
 
+    <section id="notice" class="notice" role="alert" hidden>
+      <strong id="noticeTitle"></strong>
+      <p id="noticeBody"></p>
+      <button type="button" id="noticeAction" class="notice-action"></button>
+    </section>
+
     <main class="stage">
       <!-- Left: vertical fader. The coral line is the ceiling: drag it. -->
       <div class="fader" id="fader">
@@ -68,9 +74,11 @@
         </section>
 
         <section class="readout">
-          <p class="caption" data-i18n="currentLevel">Current level</p>
+          <div class="readout-row">
+            <p class="caption" data-i18n="currentLevel">Current level</p>
+            <p id="gainReadout" class="gain mono" aria-hidden="true"></p>
+          </div>
           <p class="level"><span id="averageDB" class="mono">−∞</span><span class="unit">dBFS</span></p>
-          <p id="gainReadout" class="gain mono" aria-hidden="true"></p>
         </section>
 
         <section class="ceiling">
@@ -142,7 +150,7 @@
         <h3 id="pathHelpTitle" data-i18n="pathBestTitle">Best quality</h3>
         <button type="button" class="icon-btn sm" id="pathHelpClose" data-i18n-aria="closeLabel" aria-label="Close">×</button>
       </header>
-      <p class="body" data-i18n="pathBestDesc">Captures the whole tab so peaks are stopped before you hear them. Only one tab gets Best quality at a time — others stay protected in Fullscreen-friendly mode. Player fullscreen may need F11.</p>
+      <p class="body" data-i18n="pathBestDesc">Limits everything this tab plays, including games and web audio, and works on several tabs at once. The browser only allows it after you open this popup (or use a shortcut) on the tab. Until then, its video and audio players are already protected.</p>
       <div class="actions">
         <button type="button" class="solid" id="pathHelpGotIt" data-i18n="coachmarkDone">Got it</button>
       </div>

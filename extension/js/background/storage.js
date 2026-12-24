@@ -80,9 +80,10 @@ async function getTabConfig(tabId, opts = {}) {
 /**
  * Resolve effective config:
  * 1) global apply-all (path may stay per-tab)
- * 2) per-tab if this tab already has saved config (authoritative while tab lives)
- * 3) domain memory (new tabs on a known site)
- * 4) defaults
+ * 2) site memory, when the tab moved to a site other than the one its session was saved on
+ * 3) per-tab if this tab already has saved config (authoritative while it stays on that site)
+ * 4) domain memory (new tabs on a known site)
+ * 5) defaults
  *
  * @param {number} tabId
  * @param {{ host?: string|null }} [opts] host hint from content (required when tabs.url is opaque)
@@ -92,7 +93,7 @@ async function resolveTabConfig(tabId, opts = {}) {
   const data = await chrome.storage.local.get(key);
   const { migrateConfig, wantsCapture } = self.DLPresets;
   const hasTab = !!data[key];
-  const perTab = migrateConfig(data[key] ?? {});
+  const { host: _host, ...perTab } = migrateConfig(data[key] ?? {});
 
   const globalCfg = await getGlobalConfig();
   if (globalCfg?.global) {
@@ -113,9 +114,11 @@ async function resolveTabConfig(tabId, opts = {}) {
   // Open-tab session wins over domain — otherwise a stale domain "enabled:false"
   // could wipe a just-enabled tab when the popup reopens.
   if (hasTab) {
-    // Exception: site memory says ON but this tab session is still OFF (common after
+    // Exceptions: the tab navigated to another remembered site (YouTube's settings used to follow
+    // it to Netflix), or site memory says ON but this tab session is still OFF (common after
     // switching YouTube tabs). Revive from domain so badge/capture don't wait for popup.
-    if (domainCfg?.enabled && !perTab.enabled) {
+    const movedSite = !!data[key].host && !!host && data[key].host !== host;
+    if (domainCfg && (movedSite || (domainCfg.enabled && !perTab.enabled))) {
       domainCfg.captureEnabled = wantsCapture(domainCfg);
       return domainCfg;
     }
@@ -133,8 +136,17 @@ async function resolveTabConfig(tabId, opts = {}) {
   return perTab;
 }
 
-async function setTabConfig(tabId, cfg) {
-  await chrome.storage.local.set({ [tabConfigKey(tabId)]: self.DLPresets.migrateConfig(cfg) });
+/** host = the site this session belongs to; unknown keeps the one already stored. */
+async function setTabConfig(tabId, cfg, host = null) {
+  const key = tabConfigKey(tabId);
+  const known = host || (await chrome.storage.local.get(key))[key]?.host || null;
+  const { host: _h, ...clean } = self.DLPresets.migrateConfig(cfg);
+  await chrome.storage.local.set({ [key]: known ? { ...clean, host: known } : clean });
+}
+
+async function hasTabConfig(tabId) {
+  const key = tabConfigKey(tabId);
+  return !!(await chrome.storage.local.get(key))[key];
 }
 
 async function removeTabConfig(tabId) {
@@ -169,6 +181,20 @@ const chromeAsync = {
       clearTimeout(timer);
       resolve(undefined);
     }
+  }),
+
+  /**
+   * Is our content script on the page? false only when the browser says nobody is listening (tab
+   * opened before the extension was installed or updated: Chrome doesn't inject into those,
+   * Firefox does); null when it just didn't answer in time.
+   */
+  pingTab: (tabId, timeoutMs = 400) => new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    chrome.tabs.sendMessage(tabId, { type: 'ping' }, { frameId: 0 }, resp => {
+      const err = chrome.runtime.lastError;
+      clearTimeout(timer);
+      resolve(err ? false : !!resp?.alive);
+    });
   }),
 
   /** runtime.sendMessage (offscreen document) that never rejects or hangs: errors come back as { error }. */

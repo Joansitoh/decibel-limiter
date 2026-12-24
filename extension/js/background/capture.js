@@ -1,20 +1,24 @@
 /**
- * @file Background capture — exclusive Best quality + soft handoff
+ * @file Background capture — Best quality (tabCapture), one independent stream per tab
  * Must be importScripts'd after presets.js + storage.js.
  */
 
 /**
- * Tab the offscreen document is processing (at most one entry). The offscreen document is the
- * source of truth: it outlives this service worker, so this map is a mirror rebuilt from it on
- * every worker start (syncCaptureState) instead of state that dies with the worker.
+ * Tabs the offscreen document is processing. The offscreen document is the source of truth: it
+ * outlives this service worker, so this set is a mirror rebuilt from it on every worker start
+ * (syncCaptureState) instead of state that dies with the worker.
  */
-const activeCaptures = new Map();
+const activeCaptures = new Set();
 /**
- * Tabs where tabCapture failed (no invocation on that page yet, restricted page…). Passive
- * rebalances skip them so they stop retrying on every tab event; the user acting on the tab
- * (popup, shortcut) forces a retry. A cache: losing it on a worker restart costs one retry.
+ * Why Best quality isn't running on a tab that wants it: 'invoke' (Chrome only allows tab capture
+ * after the user opens the popup or uses a shortcut on that tab) or 'failed' (anything else).
+ * 'failed' tabs aren't retried until the user acts on them. A cache: a worker restart costs one retry.
  */
-const captureBlocked = new Set();
+const captureErrors = new Map();
+/** Captured tabs whose stream has been pure digital silence for a while (reported by offscreen). */
+const silentCaptures = new Set();
+/** Tabs playing audio the browser won't hand over (hardware DRM), reported by their content script. */
+const unreachableTabs = new Set();
 /** Open popup meter ports per tab: sources only meter while someone is looking. */
 const meterPorts = new Map();
 /** getCurrentDB polls (tests, popup start) keep a tab metered this long without a port. */
@@ -26,10 +30,6 @@ const OFFSCREEN_TIMEOUT_MS = 3000;
 const OFFSCREEN_START_TIMEOUT_MS = 10000;
 /** How long a tab losing Best quality gets to wire its element graphs before its capture is released. */
 const HANDOFF_WIRE_TIMEOUT_MS = 500;
-
-function hqOwner() {
-  return activeCaptures.keys().next().value ?? null;
-}
 
 /**
  * Sources stop on their own when told the tab isn't metered (updateDB replies), so a lease that
@@ -46,17 +46,15 @@ function leaseMetering(tabId) {
   return !was;
 }
 
-/** Same path wording as the popup: active / on another tab (really) / paused / Fullscreen-friendly. */
-function badgeFor(cfg, captureActive) {
+/** Same wording as the popup. '!' means the page plays audio no extension can limit. */
+function badgeFor(cfg, captureActive, unreachable = false) {
   const t = key => chrome.i18n.getMessage(key);
   const name = t('extensionName');
   if (!cfg.enabled) return { text: '', title: name };
-  let pathKey = 'pathElement';
-  if (captureActive) pathKey = 'pathCapture';
-  else if (self.DLPresets.wantsCapture(cfg)) pathKey = activeCaptures.size ? 'statusPathStandby' : 'statusPathPaused';
+  if (unreachable) return { text: '!', title: `${name} — ${t('noticeDrmTitle')}`, color: '#e5a50a' };
   return {
     text: captureActive ? 'HQ' : 'ON',
-    title: `${name} — ${t('powerOnLabel')} · ${t(pathKey)}`,
+    title: `${name} — ${t('powerOnLabel')} · ${t(captureActive ? 'pathCapture' : 'pathElement')}`,
     color: '#2ecc71'
   };
 }
@@ -67,14 +65,14 @@ function ignoreRejection(maybePromise) {
 }
 
 function applyBadge(tabId, cfg, captureActive = activeCaptures.has(tabId)) {
-  const b = badgeFor(cfg, captureActive);
+  const b = badgeFor(cfg, captureActive, unreachableTabs.has(tabId));
   ignoreRejection(chrome.action.setBadgeText({ tabId, text: b.text }));
   if (b.color) ignoreRejection(chrome.action.setBadgeBackgroundColor({ tabId, color: b.color }));
   ignoreRejection(chrome.action.setTitle({ tabId, title: b.title }));
 }
 
 /**
- * Push config + runtime state (Best quality owner?, popup metering?) to every frame of a tab.
+ * Push config + runtime state (captured?, popup metering?) to every frame of a tab.
  * Resolves when the content script answered or the timeout passed — never later.
  */
 function pushConfigToTab(tabId, cfg, captureActive = activeCaptures.has(tabId), timeoutMs = undefined) {
@@ -82,26 +80,9 @@ function pushConfigToTab(tabId, cfg, captureActive = activeCaptures.has(tabId), 
     type: 'setConfig',
     ...cfg,
     captureActive,
+    captureSilent: captureActive && silentCaptures.has(tabId),
     metering: isMetered(tabId)
   }, timeoutMs);
-}
-
-/** Badge + content state for one tab after ownership settled. The content push is not awaited. */
-async function refreshTab(tabId) {
-  try {
-    const cfg = await getTabConfig(tabId);
-    const active = activeCaptures.has(tabId);
-    applyBadge(tabId, cfg, active);
-    void pushConfigToTab(tabId, cfg, active);
-  } catch (_) { /* tab gone */ }
-}
-
-async function wantsCaptureTab(tabId) {
-  try {
-    return self.DLPresets.wantsCapture(await getTabConfig(tabId));
-  } catch (_) {
-    return false; // tab gone
-  }
 }
 
 async function tabExists(tabId) {
@@ -114,155 +95,94 @@ async function tabExists(tabId) {
 }
 
 /**
- * Pick the single Best-quality owner among tabs that want capture:
- * 1. force + preferTabId (the user acted on that tab: popup or shortcut) wins;
- * 2. otherwise the current owner keeps it while it's alive and still wants it, so switching or
- *    opening tabs never disrupts what is playing;
- * 3. otherwise preferTabId, then the best-scoring candidate (audible +100, active +50).
- * Tabs that already failed to capture are not candidates until the user acts on them.
+ * Capture changes of one tab run one after another: starting or stopping a capture flips
+ * tab.audible, which fires onUpdated and another apply. Tabs don't wait for each other.
+ * Nothing inside may wait unboundedly (content pushes and offscreen messages all time out).
  */
-async function pickHqOwner(preferTabId = null, { force = false } = {}) {
-  if (force && preferTabId != null && await wantsCaptureTab(preferTabId)) return preferTabId;
+const tabQueues = new Map();
 
-  const current = hqOwner();
-  if (current != null && await tabExists(current) && await wantsCaptureTab(current)) return current;
-
-  const tabs = (await chrome.tabs.query({})).filter(t => t.id != null && !captureBlocked.has(t.id));
-  const wants = await Promise.all(tabs.map(t => wantsCaptureTab(t.id)));
-  const candidates = tabs.filter((_, i) => wants[i]);
-  if (preferTabId != null && candidates.some(t => t.id === preferTabId)) return preferTabId;
-
-  let best = null;
-  let bestScore = -1;
-  for (const tab of candidates) {
-    const score = (tab.audible ? 100 : 0) + (tab.active ? 50 : 0);
-    if (score > bestScore) {
-      bestScore = score;
-      best = tab.id;
-    }
-  }
-  return best;
-}
-
-/**
- * Every ownership change runs through this one queue. Starting or stopping a capture flips
- * tab.audible, which fires onUpdated and another rebalance; run concurrently, they raced.
- * Nothing inside may wait unboundedly (content pushes and offscreen messages all time out),
- * otherwise one stuck step would freeze Best quality for the life of the worker.
- */
-let rebalanceChain = Promise.resolve();
-
-function runExclusive(fn) {
-  const next = rebalanceChain.then(fn, fn);
-  rebalanceChain = next.catch(() => { });
+function runForTab(tabId, fn) {
+  const next = (tabQueues.get(tabId) ?? captureStateReady).then(fn, fn);
+  const tail = next.catch(() => { }).then(() => {
+    if (tabQueues.get(tabId) === tail) tabQueues.delete(tabId);
+  });
+  tabQueues.set(tabId, tail);
   return next;
 }
 
-/** @returns {Promise<{owner: number|null, failedTabId: number|null}>} */
-function rebalanceCaptures(preferTabId = null, opts = {}) {
-  return runExclusive(() => doRebalance(preferTabId, opts));
-}
-
-async function doRebalance(preferTabId = null, { force = false, refreshAll = false } = {}) {
-  const before = hqOwner();
-  const owner = await pickHqOwner(preferTabId, { force });
-
-  let claimed = true;
-  if (owner == null) await releaseHq();
-  else claimed = await claimHq(owner, { force });
-  const after = hqOwner();
-
-  // A new owner changes every tab: badges tell "on another tab" from "paused", and each tab's
-  // element graphs must know whether they are the live path or the transparent standby.
-  const ids = refreshAll || before !== after
-    ? (await chrome.tabs.query({})).map(t => t.id)
-    : [preferTabId, owner, after];
-  await Promise.all([...new Set(ids)].filter(id => id != null).map(refreshTab));
-  return { owner: after, failedTabId: claimed ? null : owner };
-}
-
-/** Start (or refresh) Best quality on the chosen owner. False when the capture couldn't start. */
-async function claimHq(owner, { force = false } = {}) {
-  const cfg = await getTabConfig(owner);
-  // Pin the (possibly site-derived) config to this tab so the next activation sees the same.
-  try { await setTabConfig(owner, cfg); } catch (_) { /* ignore */ }
-
-  if (activeCaptures.has(owner)) {
-    await chromeAsync.sendRuntime({ type: 'update-config', config: offscreenConfig(owner, cfg) }, OFFSCREEN_TIMEOUT_MS);
-    return true;
-  }
-  if (!force && captureBlocked.has(owner)) return false;
-
-  try {
-    await startTabCapture(owner, cfg);
-    return true;
-  } catch (err) {
-    // Soft handoff: the previous owner (if any) keeps Best quality, this tab keeps the HQ
-    // preference and is protected by its element graphs; opening the popup here retries.
-    captureBlocked.add(owner);
-    console.warn(`Best quality unavailable on tab ${owner}, element path meanwhile:`, err?.message || err);
-    await syncCaptureState(); // a start that timed out may still have gone through
-    return false;
-  }
-}
-
-/** Give up Best quality entirely (no tab wants it). */
-async function releaseHq() {
-  for (const id of [...activeCaptures.keys()]) {
-    await handOffToElements(id);
-    await stopTabCapture(id);
-  }
-}
-
 /**
- * Tell a tab that is about to lose its capture to wire its element graphs *now*, while the
- * capture still covers it. The overlap limits twice for a moment (quieter, safe); the opposite
- * order left the tab unprotected until the content script caught up.
+ * Make a tab match its config: Best quality when it wants it and the browser allows it, element
+ * path otherwise. Every tab has its own capture, so this never touches another tab.
+ * @param {{ retry?: boolean }} [opts] retry: the user acted on this tab, try again after a failure
  */
-async function handOffToElements(tabId) {
+function applyConfigToTab(tabId, { retry = false } = {}) {
+  return runForTab(tabId, async () => {
+    const cfg = await getTabConfig(tabId);
+    if (!self.DLPresets.wantsCapture(cfg)) {
+      captureErrors.delete(tabId);
+      if (activeCaptures.has(tabId)) {
+        // Still protected, just on the other path: wire it before the capture goes away.
+        if (cfg.enabled) await pushConfigToTab(tabId, cfg, false, HANDOFF_WIRE_TIMEOUT_MS);
+        await stopTabCapture(tabId);
+      }
+    } else if (activeCaptures.has(tabId)) {
+      await chromeAsync.sendRuntime({ type: 'update-config', tabId, config: offscreenConfig(tabId, cfg) }, OFFSCREEN_TIMEOUT_MS);
+    } else if (retry || captureErrors.get(tabId) !== 'failed') {
+      await claimHq(tabId, cfg);
+    }
+    applyBadge(tabId, cfg);
+    void pushConfigToTab(tabId, cfg);
+  });
+}
+
+/** Try to start Best quality; on failure the element path keeps protecting the tab. */
+async function claimHq(tabId, cfg) {
   try {
-    await pushConfigToTab(tabId, await getTabConfig(tabId), false, HANDOFF_WIRE_TIMEOUT_MS);
-  } catch (_) { /* tab gone */ }
+    await startTabCapture(tabId, cfg);
+  } catch (err) {
+    const message = err?.message || String(err);
+    const needsInvoke = /not been invoked/i.test(message);
+    captureErrors.set(tabId, needsInvoke ? 'invoke' : 'failed');
+    if (needsInvoke) return;
+    console.warn(`Best quality unavailable on tab ${tabId}, element path meanwhile:`, message);
+    // A start that timed out may still be on its way: cancel it, or the tab would be limited twice.
+    await chromeAsync.sendRuntime({ type: 'stop-capture', tabId }, OFFSCREEN_TIMEOUT_MS);
+  }
+}
+
+/** Every open tab (global mode, import): each one applies on its own queue. */
+async function applyConfigToAllTabs(retryTabId = null) {
+  const ids = (await chrome.tabs.query({})).map(t => t.id).filter(id => id != null);
+  await Promise.allSettled(ids.map(id => applyConfigToTab(id, { retry: id === retryTabId })));
 }
 
 function offscreenConfig(tabId, cfg) {
   return { ...cfg, metering: isMetered(tabId) };
 }
 
-async function applyConfigToTab(tabId, { force = false } = {}) {
-  const cfg = await getTabConfig(tabId);
-  // Candidate or current owner: ownership may change, so it goes through the serialized queue.
-  if (self.DLPresets.wantsCapture(cfg) || activeCaptures.has(tabId)) return rebalanceCaptures(tabId, { force });
-  applyBadge(tabId, cfg, false);
-  void pushConfigToTab(tabId, cfg, false);
-  return { owner: hqOwner(), failedTabId: null };
+/** chrome.offscreen allows a single document; concurrent callers share one check + creation. */
+let offscreenReady = null;
+
+function ensureOffscreenDocument() {
+  offscreenReady ??= (async () => {
+    const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    if (existing.length) return;
+    await chrome.offscreen.createDocument({
+      url: 'offscreen.html',
+      reasons: ['USER_MEDIA'],
+      justification: 'Audio processing for decibel limiting',
+    });
+  })().finally(() => { offscreenReady = null; });
+  return offscreenReady;
 }
 
-/** chrome.offscreen allows a single document; concurrent callers share one creation. */
-let offscreenCreating = null;
-
-async function ensureOffscreenDocument() {
-  const existing = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
-  if (existing.length) return;
-  offscreenCreating ??= chrome.offscreen.createDocument({
-    url: 'offscreen.html',
-    reasons: ['USER_MEDIA'],
-    justification: 'Audio processing for decibel limiting',
-  }).finally(() => { offscreenCreating = null; });
-  await offscreenCreating;
-}
-
-/** Only call from inside runExclusive. Throws when the capture couldn't start. */
+/** Only call from inside runForTab. Throws when the capture couldn't start. */
 async function startTabCapture(tabId, cfg = null) {
   if (activeCaptures.has(tabId)) return;
-  // Stream id first: it fails fast (no invocation, restricted page, tab still captured) while the
-  // current owner still has Best quality. Releasing first used to leave no tab with HQ at all.
-  const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  // The document first: a stream id expires in seconds, so nothing slow may come after it.
   await ensureOffscreenDocument();
-  for (const prev of activeCaptures.keys()) await handOffToElements(prev);
-
-  // Config travels with start-capture: a stream id expires in seconds, so the worklet must not
-  // wait for a second message to get enabled/limitDB.
+  const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  // Config travels with start-capture: the worklet must not wait for a second message to limit.
   const resp = await chromeAsync.sendRuntime({
     type: 'start-capture',
     streamId,
@@ -270,23 +190,22 @@ async function startTabCapture(tabId, cfg = null) {
     config: offscreenConfig(tabId, cfg ?? await getTabConfig(tabId))
   }, OFFSCREEN_START_TIMEOUT_MS);
   if (!resp?.success) throw new Error(resp?.error || 'offscreen document did not start the capture');
-
-  // The offscreen document runs one stream: the new one replaced (and released) any other.
-  activeCaptures.clear();
-  activeCaptures.set(tabId, { streamId });
-  captureBlocked.delete(tabId);
+  activeCaptures.add(tabId);
+  silentCaptures.delete(tabId);
+  captureErrors.delete(tabId);
 }
 
-/** Only call from inside runExclusive. */
+/** Only call from inside runForTab. */
 async function stopTabCapture(tabId) {
   await chromeAsync.sendRuntime({ type: 'stop-capture', tabId }, OFFSCREEN_TIMEOUT_MS);
   activeCaptures.delete(tabId);
+  silentCaptures.delete(tabId);
 }
 
 /**
  * Rebuild activeCaptures from what the offscreen document really processes. Runs on every worker
- * start: without it, a restarted worker believed nothing was captured while the old tab was, so
- * that tab got limited twice and could never get Best quality back ("active stream" error).
+ * start, before any tab queue: without it, a restarted worker believed nothing was captured while
+ * tabs were, so they got limited twice and could never get Best quality back ("active stream").
  */
 async function syncCaptureState() {
   if (!HQ_SUPPORTED) return;
@@ -297,38 +216,39 @@ async function syncCaptureState() {
       return;
     }
     const resp = await chromeAsync.sendRuntime({ type: 'capture-state' }, OFFSCREEN_TIMEOUT_MS);
-    if (resp?.error) return; // unknown: keep what we believe rather than guess
-    const tabId = Number.isInteger(resp?.tabId) ? resp.tabId : null;
-    if (tabId != null && activeCaptures.has(tabId) && activeCaptures.size === 1) return;
+    if (!Array.isArray(resp?.tabs)) return; // unknown: keep what we believe rather than guess
     activeCaptures.clear();
-    if (tabId == null) return;
-    if (await tabExists(tabId)) activeCaptures.set(tabId, { restored: true });
-    else await chromeAsync.sendRuntime({ type: 'stop-capture', tabId }, OFFSCREEN_TIMEOUT_MS);
+    silentCaptures.clear();
+    for (const { tabId, silent } of resp.tabs) {
+      if (await tabExists(tabId)) {
+        activeCaptures.add(tabId);
+        if (silent) silentCaptures.add(tabId);
+      } else {
+        await chromeAsync.sendRuntime({ type: 'stop-capture', tabId }, OFFSCREEN_TIMEOUT_MS);
+      }
+    }
   } catch (err) {
     console.warn('syncCaptureState failed', err);
   }
 }
 
-/** Resolves once the mirror is rebuilt; message handlers wait for it before reading state. */
-const captureStateReady = runExclusive(syncCaptureState);
+/** Resolves once the mirror is rebuilt; message handlers and tab queues wait for it. */
+const captureStateReady = syncCaptureState();
 
 /** The captured stream ended on its own (tab crashed, browser stopped it…). */
 function onCaptureEnded(tabId) {
-  return runExclusive(async () => {
-    if (!activeCaptures.has(tabId)) return null;
-    activeCaptures.delete(tabId);
-    return doRebalance(null, { refreshAll: true });
-  });
+  activeCaptures.delete(tabId);
+  silentCaptures.delete(tabId);
+  return applyConfigToTab(tabId);
 }
 
 function onCaptureTabClosed(tabId) {
-  captureBlocked.delete(tabId);
+  captureErrors.delete(tabId);
+  unreachableTabs.delete(tabId);
   meterPorts.delete(tabId);
   meterLeases.delete(tabId);
-  return runExclusive(async () => {
-    if (!activeCaptures.has(tabId)) return null;
-    await stopTabCapture(tabId);
-    return doRebalance(null, { refreshAll: true });
+  return runForTab(tabId, async () => {
+    if (activeCaptures.has(tabId)) await stopTabCapture(tabId);
   });
 }
 
@@ -338,7 +258,30 @@ async function applyMetering(tabId) {
     const cfg = await getTabConfig(tabId);
     void pushConfigToTab(tabId, cfg);
     if (activeCaptures.has(tabId)) {
-      await chromeAsync.sendRuntime({ type: 'update-config', config: offscreenConfig(tabId, cfg) }, OFFSCREEN_TIMEOUT_MS);
+      await chromeAsync.sendRuntime({ type: 'update-config', tabId, config: offscreenConfig(tabId, cfg) }, OFFSCREEN_TIMEOUT_MS);
     }
   } catch (_) { /* tab gone */ }
+}
+
+/**
+ * Player fullscreen on a captured tab: Chrome keeps the page inside the window ("fullscreen
+ * within tab"), so the window itself is made fullscreen, and restored when the player leaves.
+ * The previous state lives in storage.session because the worker may sleep during a film.
+ * @returns {Promise<boolean>} whether the window is (or was put back) as the player asked
+ */
+async function setPlayerFullscreen(tabId, on) {
+  const key = `fullscreen_${tabId}`;
+  const saved = (await chrome.storage.session.get(key))[key];
+  if (on) {
+    if (!activeCaptures.has(tabId)) return true;
+    const { windowId } = await chrome.tabs.get(tabId);
+    const { state } = await chrome.windows.get(windowId);
+    if (state === 'fullscreen') return true; // already there (F11): the user's own, don't undo it later
+    await chrome.storage.session.set({ [key]: { windowId, state } });
+    await chrome.windows.update(windowId, { state: 'fullscreen' });
+  } else if (saved) {
+    await chrome.storage.session.remove(key);
+    await chrome.windows.update(saved.windowId, { state: saved.state === 'maximized' ? 'maximized' : 'normal' });
+  }
+  return true;
 }

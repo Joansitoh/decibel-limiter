@@ -22,6 +22,9 @@ const LIMITER_PRESETS = Object.freeze({
   strong: { releaseDbPerSec: 4 }
 });
 
+/** Exact zeros for this long = nothing is arriving. Real soundtracks keep some noise in quiet scenes. */
+const SILENCE_SECONDS = 4;
+
 /** Render quanta (blocks) of lookahead delay. ~10.7ms @48kHz — enough to fully duck before a transient hits. */
 const LOOKAHEAD_BLOCKS = 4;
 
@@ -155,6 +158,8 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
       this.params = resolveLimiterParams(this.config, sampleRate);
       this.limiter = new LookaheadLimiter();
       this.blockCounter = 0;
+      this.silentBlocks = 0;
+      this.silenceBlocks = Math.round((SILENCE_SECONDS * sampleRate) / 128);
       // Report metering/gain back to the main thread roughly every 25ms (~40Hz),
       // fast enough for a smooth level meter in the popup.
       this.reportEveryNBlocks = Math.max(1, Math.round((sampleRate / 128) * 0.025));
@@ -171,9 +176,26 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
       };
     }
 
+    /** Edge-triggered: one message when the input goes digitally silent, one when it comes back. */
+    watchSilence(input) {
+      for (let ch = 0; ch < input.length; ch++) {
+        const channel = input[ch];
+        for (let i = 0; i < channel.length; i++) {
+          if (channel[i] === 0) continue;
+          if (this.silentBlocks >= this.silenceBlocks) this.port.postMessage({ silent: false });
+          this.silentBlocks = 0;
+          return;
+        }
+      }
+      if (this.silentBlocks < this.silenceBlocks && ++this.silentBlocks === this.silenceBlocks) {
+        this.port.postMessage({ silent: true });
+      }
+    }
+
     process(inputs, outputs) {
       const input = inputs[0];
       const output = outputs[0];
+      if (input && this.config.watchSilence) this.watchSilence(input);
       if (!input || !input.length || !output || !output.length) return true;
 
       const outBlock = this.config.enabled ? this.limiter.process(input, this.params) : null;
