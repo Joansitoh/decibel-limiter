@@ -40,7 +40,7 @@ Good for headphones, late nights, shared spaces, autoplaying ads, and anyone who
 ![The Decibel Limiter popup next to the headline](img/store/screenshot-1-hero.png)
 ![Peaks are cut before you hear them](img/store/screenshot-2-protection.png)
 ![One tap for every moment](img/store/screenshot-3-scenarios.png)
-![Best quality or fullscreen, your call](img/store/screenshot-4-quality.png)
+![Best quality, fullscreen included](img/store/screenshot-4-quality.png)
 
 </div>
 
@@ -120,8 +120,8 @@ the sound card. It never passes through the browser, so neither audio path (nor 
 Whether a site uses it depends on your PC, the browser and the title, so it can work one day and not the next.
 
 In Chrome, open `chrome://flags/#enable-hardware-secure-decryption`, set it to **Disabled** and restart the browser:
-the site falls back to software DRM, which can be limited. The maximum video resolution may drop. In Edge, sites may
-still pick PlayReady, which always plays this way; use Chrome or Firefox there.
+the site falls back to software DRM, which can be limited. In Edge the setting is a different one:
+`edge://flags/#edge-playready-drm-win10`. The maximum video resolution may drop.
 </details>
 
 <details>

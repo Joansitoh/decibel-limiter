@@ -61,8 +61,11 @@ const {
 
 /** How often the open popup re-reads the tab's state (capture started, DRM detected…). */
 const STATUS_POLL_MS = 1500;
-/** Chrome and Edge both resolve this; web pages can't link to it, an extension can open it. */
-const HW_DRM_FLAG_URL = 'chrome://flags/#enable-hardware-secure-decryption';
+/** The browser setting that makes DRM audio go through the browser again. Only an extension can link to these. */
+const DRM_FLAG_URLS = {
+  drm: 'chrome://flags/#enable-hardware-secure-decryption',
+  drmEdge: 'edge://flags/#edge-playready-drm-win10'
+};
 
 class Popup {
   constructor() {
@@ -141,7 +144,7 @@ class Popup {
   /** The one thing worth telling the user now, or null. Most serious first. */
   notice() {
     if (!this.config.enabled) return null;
-    // Edge plays DRM through PlayReady, which bypasses the browser whatever that flag says.
+    // Edge plays DRM through PlayReady, which bypasses the browser whatever Chrome's flag says.
     if (this.unreachable) return navigator.userAgent.includes('Edg/') ? 'drmEdge' : 'drm';
     if (this.captureActive || !this.host) return null;
     if (this.pageReached === false) return 'reload';
@@ -341,8 +344,8 @@ class Popup {
 
     el.noticeAction?.addEventListener('click', async () => {
       const kind = this.notice();
-      if (kind === 'drm') {
-        chrome.tabs.create({ url: HW_DRM_FLAG_URL });
+      if (DRM_FLAG_URLS[kind]) {
+        chrome.tabs.create({ url: DRM_FLAG_URLS[kind] });
       } else if (kind === 'reload') {
         await chrome.tabs.reload(this.tabId);
         window.close();

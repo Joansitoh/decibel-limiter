@@ -173,5 +173,5 @@
   "noticeFailedBody": { "message": "Los reproductores de vídeo y audio de la página siguen protegidos." },
   "noticeFailedAction": { "message": "Reintentar" },
   "statusUnprotected": { "message": "Ahora mismo sin proteger" },
-  "noticeDrmEdgeBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Edge no tiene ningún ajuste que lo evite. Prueba este sitio en Chrome o Firefox." }
+  "noticeDrmEdgeBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Pon «PlayReady DRM for Windows» en Deshabilitado y reinicia Edge. Puede bajar la resolución máxima del vídeo." }
 }

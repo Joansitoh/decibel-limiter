@@ -173,5 +173,5 @@
   "noticeFailedBody": { "message": "The page's video and audio players are still protected." },
   "noticeFailedAction": { "message": "Try again" },
   "statusUnprotected": { "message": "Not protected right now" },
-  "noticeDrmEdgeBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Edge has no setting to avoid it. Try this site in Chrome or Firefox." }
+  "noticeDrmEdgeBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Set “PlayReady DRM for Windows” to Disabled and restart Edge. Maximum video resolution may drop." }
 }

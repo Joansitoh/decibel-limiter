@@ -159,7 +159,7 @@ const handlers = {
     // news page) must not load or pin its own site memory onto the tab.
     if (sender.frameId) return { success: true, ...(await tabState(tabId, await getTabConfig(tabId))) };
     // A new document: whatever the previous page couldn't hand over is gone.
-    unreachableTabs.delete(tabId);
+    await setUnreachable(tabId, false);
     captureErrors.delete(tabId);
     // Content script always knows its host; use that to restore domain memory immediately.
     const state = await tabState(tabId, await resolveAndPin(tabId, msg.host), msg.host);
@@ -221,8 +221,7 @@ const handlers = {
   // Content script: the page plays (or stopped playing) audio the browser won't hand over.
   async mediaReachability(msg, tabId) {
     if (tabId == null) return;
-    if (msg.unreachable) unreachableTabs.add(tabId);
-    else unreachableTabs.delete(tabId);
+    await setUnreachable(tabId, !!msg.unreachable);
     applyBadge(tabId, await getTabConfig(tabId));
   },
 

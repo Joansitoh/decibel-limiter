@@ -120,7 +120,7 @@ const SCEN = {
   night: { name: 'Night', icon: 'moon', meta: 'Even · −26' },
   balanced: { name: 'Balanced', icon: 'balance', meta: 'Even · −20' },
   social: { name: 'Social', icon: 'social', meta: 'Strong even · −30' },
-  music: { name: 'Music', icon: 'music', meta: 'Peaks · −12' }
+  music: { name: 'Music', icon: 'music', meta: 'Peaks only · −12' }
 };
 
 function popup({
@@ -129,21 +129,20 @@ function popup({
   site = 'youtube.com', path = 'Best quality', pathIcon = 'hq', on = true
 }) {
   const T = THEMES[theme];
-  const fy = db => 78 + (-db / 60) * 399;
+  const fy = db => 78 + (-db / 60) * 439;
   const cy = fy(ceiling);
   const ly = fy(level);
-  const switchOn = (sx, sy, active) => `
-    <rect x="${sx}" y="${sy}" width="46" height="26" rx="13" fill="${active ? T.accent : T.surface2}"/>
-    <circle cx="${active ? sx + 33 : sx + 13}" cy="${sy + 13}" r="9.5" fill="${active ? T.onAccent : T.ink3}"/>`;
-  // The list scrolls in the real popup: show the three rows around the selected one.
-  const visible = scenario === 'music' ? ['balanced', 'social', 'music'] : ['night', 'balanced', 'social'];
-  const scenRows = visible.map((k, i) => {
-    const ry = 404 + i * 34;
+  const pathW = path.length * 6.1 + 37;
+  const switchOn = (sx, sy, active, w = 44, h = 26) => `
+    <rect x="${sx}" y="${sy}" width="${w}" height="${h}" rx="${h / 2}" fill="${active ? T.accent : T.surface2}"/>
+    <circle cx="${active ? sx + w - h / 2 : sx + h / 2}" cy="${sy + h / 2}" r="${h / 2 - 3}" fill="${active ? T.onAccent : T.ink3}"/>`;
+  const scenRows = Object.keys(SCEN).map((k, i) => {
+    const ry = 384 + i * 36;
     const sel = k === scenario;
-    return `${sel ? `<rect x="138" y="${ry}" width="226" height="30" rx="8" fill="${T.accentSoft}"/>` : ''}
-      ${icon(SCEN[k].icon, 146, ry + 6, 18, sel ? T.accentInk : T.ink2)}
-      ${text(176, ry + 20, SCEN[k].name, { size: 13.5, weight: sel ? 650 : 550, fill: sel ? T.accentInk : T.ink })}
-      ${text(356, ry + 20, minus(SCEN[k].meta), { size: 10, font: MONO, fill: sel ? T.accentInk : T.ink3, anchor: 'end' })}`;
+    return `${sel ? `<rect x="144" y="${ry}" width="210" height="34" rx="8" fill="${T.accentSoft}"/>` : ''}
+      ${icon(SCEN[k].icon, 154, ry + 8, 18, sel ? T.accentInk : T.ink2)}
+      ${text(181, ry + 22, SCEN[k].name, { size: 13.5, weight: sel ? 650 : 550, fill: sel ? T.accentInk : T.ink })}
+      ${text(343, ry + 21, minus(SCEN[k].meta), { size: 10, font: MONO, fill: sel ? T.accentInk : T.ink3, anchor: 'end' })}`;
   }).join('');
   const ticks = [0, -20, -40, -60].map(db => text(38, fy(db) + 3.5, minus(db), { size: 9.5, font: MONO, fill: T.ink3, anchor: 'end' })).join('') +
     [-10, -30, -50].map(db => `<rect x="34" y="${fy(db)}" width="4" height="1" fill="${T.ink3}"/>`).join('');
@@ -151,8 +150,8 @@ function popup({
   return `
   <g transform="translate(${x} ${y}) scale(${scale})">
     <defs>
-      <clipPath id="${id}-frame"><rect width="380" height="560" rx="18"/></clipPath>
-      <clipPath id="${id}-tube"><rect x="52" y="74" width="32" height="408" rx="16"/></clipPath>
+      <clipPath id="${id}-frame"><rect width="380" height="600" rx="18"/></clipPath>
+      <clipPath id="${id}-tube"><rect x="52" y="78" width="32" height="439" rx="16"/></clipPath>
       <pattern id="${id}-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width="8" height="8" fill="${T.accentSoft}"/><rect width="3" height="8" fill="${T.accent}" opacity="0.28"/>
       </pattern>
@@ -160,9 +159,9 @@ function popup({
         <stop stop-color="${T.accent}"/><stop offset="1" stop-color="${theme === 'dark' ? '#ff9830' : '#ff7a1f'}"/>
       </linearGradient>
     </defs>
-    <rect width="380" height="560" rx="18" fill="${T.bg}" filter="url(#shadow)"/>
+    <rect width="380" height="600" rx="18" fill="${T.bg}" filter="url(#shadow)"/>
     <g clip-path="url(#${id}-frame)">
-      <rect width="380" height="560" fill="${T.bg}"/>
+      <rect width="380" height="600" fill="${T.bg}"/>
       <image href="${ICON}" x="16" y="15" width="30" height="30"/>
       ${text(56, 29, 'Decibel Limiter', { size: 15, weight: 650, fill: T.ink })}
       ${site ? `${text(56, 45, site, { size: 11.5, fill: T.ink2 })}
@@ -171,46 +170,46 @@ function popup({
       ${icon('gear', 337, 21, 18, T.ink2)}
 
       ${ticks}
-      <rect x="52" y="74" width="32" height="408" rx="16" fill="${T.tube}" stroke="${T.line}"/>
+      <rect x="52" y="78" width="32" height="439" rx="16" fill="${T.tube}" stroke="${T.line}"/>
       <g clip-path="url(#${id}-tube)">
-        <rect x="52" y="74" width="32" height="${cy - 74}" fill="url(#${id}-hatch)"/>
-        ${on ? `<rect x="52" y="${ly}" width="32" height="${482 - ly}" fill="url(#${id}-fill)"/>` : ''}
+        <rect x="52" y="78" width="32" height="${cy - 78}" fill="url(#${id}-hatch)"/>
+        ${on ? `<rect x="52" y="${ly}" width="32" height="${517 - ly}" fill="url(#${id}-fill)"/>` : ''}
       </g>
       <rect x="40" y="${cy - 1}" width="56" height="2.5" rx="1" fill="${T.accent}"/>
       <rect x="72" y="${cy - 14}" width="56" height="28" rx="8" fill="${T.accent}" filter="url(#glow)"/>
       ${text(100, cy + 5, minus(ceiling), { size: 13, weight: 650, font: MONO, fill: T.onAccent, anchor: 'middle' })}
 
       ${text(144, 74, esc(status), { size: 11.5, weight: 600, fill: on ? T.accentInk : T.ink2 })}
-      <rect x="144" y="90" width="220" height="40" rx="10" fill="${on ? T.accentSoft : T.surface}" stroke="${on ? T.accent : T.line}" stroke-opacity="${on ? 0.55 : 1}"/>
-      ${text(158, 115, on ? 'Protecting' : 'Protection off', { size: 13.5, weight: 650, fill: T.ink })}
-      ${switchOn(308, 97, on)}
+      <rect x="144" y="102" width="210" height="38" rx="10" fill="${on ? T.accentSoft : T.surface}" stroke="${on ? T.accent : T.line}" stroke-opacity="${on ? 0.55 : 1}"/>
+      ${text(157, 126, on ? 'Protection on' : 'Protection off', { size: 13, weight: 650, fill: T.ink })}
+      ${switchOn(303, 110, on, 40, 22)}
 
-      ${text(144, 158, 'Current level', { size: 11.5, fill: T.ink3 })}
-      ${text(144, 198, on ? minus(level) : '−∞', { size: 36, weight: 700, font: MONO, fill: T.ink })}
-      ${text(on ? 214 : 192, 198, 'dBFS', { size: 11.5, fill: T.ink3 })}
-      ${on ? text(144, 220, `Reduction ${reduction.toFixed(1)} dB`, { size: 11, font: MONO, fill: T.ink2 }) : ''}
-      <rect x="144" y="236" width="220" height="1" fill="${T.line}"/>
+      ${text(144, 166, 'Current level', { size: 11.5, fill: T.ink3 })}
+      ${text(144, 206, on ? minus(level) : '−∞', { size: 36, weight: 700, font: MONO, fill: T.ink })}
+      ${text(on ? 214 : 192, 206, 'dBFS', { size: 11.5, fill: T.ink3 })}
+      ${on ? text(354, 166, `Reduction ${reduction.toFixed(1)} dB`, { size: 11, font: MONO, fill: T.ink2, anchor: 'end' }) : ''}
+      <rect x="144" y="225" width="210" height="1" fill="${T.line}"/>
 
-      ${text(144, 262, 'Ceiling', { size: 14, weight: 650, fill: T.ink })}
-      ${text(364, 262, `${minus(ceiling)} dBFS`, { size: 13, weight: 600, font: MONO, fill: T.accentInk, anchor: 'end' })}
-      ${text(144, 281, even ? 'Peaks are stopped; quiet and loud parts' : 'Peaks above this are stopped', { size: 11, fill: T.ink3 })}
-      ${even ? text(144, 296, 'are also evened out', { size: 11, fill: T.ink3 }) : ''}
-      <rect x="144" y="314" width="220" height="1" fill="${T.line}"/>
+      ${text(144, 252, 'Ceiling', { size: 14, weight: 650, fill: T.ink })}
+      ${text(354, 252, `${minus(ceiling)} dBFS`, { size: 13, weight: 600, font: MONO, fill: T.accentInk, anchor: 'end' })}
+      ${text(144, 270, even ? 'Peaks are stopped; quiet and loud parts' : 'Peaks above this are stopped', { size: 11, fill: T.ink3 })}
+      ${even ? text(144, 286, 'are also evened out', { size: 11, fill: T.ink3 }) : ''}
+      <rect x="144" y="305" width="210" height="1" fill="${T.line}"/>
 
-      ${text(144, 351, 'Even volume', { size: 14, weight: 650, fill: T.ink })}
-      ${icon('info', 233, 341, 12, T.ink3)}
-      ${switchOn(318, 333, even)}
+      ${text(144, 337, 'Even volume', { size: 14, weight: 650, fill: T.ink })}
+      ${icon('info', 226, 326, 12, T.ink3)}
+      ${switchOn(310, 319, even)}
 
-      ${text(144, 392, 'Scenario', { size: 13.5, weight: 650, fill: T.ink })}
+      ${text(144, 375, 'Scenario', { size: 13.5, weight: 650, fill: T.ink })}
       ${scenRows}
 
-      <rect x="0" y="508" width="380" height="1" fill="${T.line}"/>
-      <rect x="14" y="518" width="${Math.max(150, path.length * 7.2 + 52)}" height="30" rx="15" fill="${T.accentSoft}"/>
-      ${icon(pathIcon, 26, 525, 16, T.accentInk)}
-      ${text(50, 538, path, { size: 12.5, weight: 600, fill: T.accentInk })}
-      ${icon('info', Math.max(150, path.length * 7.2 + 52) + 26, 525, 15, T.ink3)}
+      <rect x="16" y="545" width="348" height="1" fill="${T.line}"/>
+      <rect x="16" y="556" width="${pathW}" height="32" rx="16" fill="${T.accentSoft}"/>
+      ${icon(pathIcon, 26, 564, 16, T.accentInk)}
+      ${text(49, 576.5, path, { size: 12.5, weight: 600, fill: T.accentInk })}
+      ${icon('info', pathW + 28, 564.5, 15, T.ink3)}
     </g>
-    <rect width="380" height="560" rx="18" fill="none" stroke="${T.lineStrong}"/>
+    <rect width="380" height="600" rx="18" fill="none" stroke="${T.lineStrong}"/>
   </g>`;
 }
 
@@ -274,7 +273,7 @@ function hero() {
     ${text(96, 480, 'Loud ads, jump scares and sudden peaks are', { size: 24, fill: D.ink2 })}
     ${text(96, 514, 'stopped before they reach your ears.', { size: 24, fill: D.ink2 })}
     ${chips}
-    ${popup({ id: 'p1', x: 790, y: 96, scale: 1.08 })}
+    ${popup({ id: 'p1', x: 790, y: 76, scale: 1.08 })}
   `, {
     glow: [0.78, 0.5],
     title: 'Decibel Limiter — Never hear the spike',
@@ -375,13 +374,13 @@ function quality() {
     ${saved ? `<rect x="1112" y="${y + 18}" width="56" height="26" rx="13" fill="${D.accentSoft}"/>${text(1140, y + 36, 'Saved', { size: 12, weight: 650, fill: D.accentInk, anchor: 'middle' })}` : ''}`;
   return canvas(1280, 800, `
     ${eyebrow(96, 112, 'YOUR SETUP, EVERY SITE')}
-    ${text(92, 178, 'Best quality, or fullscreen. Your call.', { size: 54, weight: 700, fill: HEAD })}
+    ${text(92, 178, 'Best quality, fullscreen included.', { size: 54, weight: 700, fill: HEAD })}
     ${text(96, 224, 'Pick how audio is protected, and Decibel Limiter remembers it per site.', { size: 21, fill: D.ink2 })}
 
     ${card(286, 'hq', 'Best quality', `<rect x="350" y="${286 + 38}" width="50" height="28" rx="8" fill="#ff780a"/>${text(375, 286 + 58, 'HQ',{ size: 14, weight: 700, font: MONO, fill: '#111217', anchor: 'middle' })}`,
-      ['Captures the whole tab: every sound is protected,', 'even players that hide their audio.'], true)}
+      ['Captures the whole tab, games and web audio too,', 'in fullscreen and on several tabs at once.'], true)}
     ${card(476, 'fs', 'Fullscreen-friendly', '',
-      ['Works inside the page, so the player’s own', 'fullscreen button keeps working.'], false)}
+      ['Works only on the page’s video and audio', 'players, without capturing the tab.'], false)}
     ${text(96, 712, 'Switch any time from the chip at the bottom of the popup.', { size: 17, fill: D.ink3 })}
 
     ${text(712, 306, 'Remembered per site', { size: 20, weight: 650, fill: HEAD })}
@@ -395,7 +394,7 @@ function quality() {
     <rect x="1110" y="652" width="52" height="28" rx="14" fill="${D.surface2}"/><circle cx="1125" cy="666" r="10" fill="${D.ink3}"/>
   `, {
     glow: [0.2, 0.3],
-    title: 'Best quality, or fullscreen. Your call.',
+    title: 'Best quality, fullscreen included',
     desc: 'Best quality (tab capture, HQ) and Fullscreen-friendly path cards, next to a list of sites with remembered scenarios and an Apply to all sites switch.'
   });
 }
@@ -410,8 +409,8 @@ function themes() {
     ${text(96, 360, 'is being cut — at a glance.', { size: 21, fill: D.ink2 })}
     ${[['Follows your system theme', 'check'], ['Keyboard accessible', 'check'], ['English and Spanish', 'globe']].map(([l, ic], i) => `
       ${icon(ic, 96, 414 + i * 46, 24, D.accent)}${text(134, 432 + i * 46, l, { size: 19, fill: D.ink })}`).join('')}
-    ${popup({ id: 'pl', x: 540, y: 120, scale: 0.92, theme: 'light', level: -31, reduction: 2.6, ceiling: -26, scenario: 'night', status: 'Even volume · Best quality', site: 'netflix.com' })}
-    ${popup({ id: 'pd', x: 878, y: 196, scale: 0.92, theme: 'dark', level: -18, reduction: 0.0, ceiling: -12, scenario: 'music', even: false, status: 'Peaks only · Fullscreen-friendly', site: 'open.spotify.com', path: 'Fullscreen-friendly', pathIcon: 'fs' })}
+    ${popup({ id: 'pl', x: 540, y: 100, scale: 0.92, theme: 'light', level: -31, reduction: 2.6, ceiling: -26, scenario: 'night', status: 'Even volume · Best quality', site: 'twitch.tv' })}
+    ${popup({ id: 'pd', x: 878, y: 176, scale: 0.92, theme: 'dark', level: -18, reduction: 0.0, ceiling: -12, scenario: 'music', even: false, status: 'Peaks only · Fullscreen-friendly', site: 'open.spotify.com', path: 'Fullscreen-friendly', pathIcon: 'fs' })}
   `, {
     glow: [0.75, 0.55],
     title: 'Light or dark. Clear either way.',
@@ -448,7 +447,7 @@ function marquee() {
     ${text(92, 352, 'the spike.', { size: 82, weight: 700, fill: 'url(#orange)' })}
     ${text(96, 414, 'Lookahead volume limiter for every tab.', { size: 26, fill: D.ink2 })}
     ${text(96, 452, 'Peaks are stopped before they reach your ears.', { size: 26, fill: D.ink2 })}
-    ${popup({ id: 'pm', x: 930, y: 34, scale: 0.88 })}
+    ${popup({ id: 'pm', x: 942, y: 34, scale: 0.82 })}
   `, {
     glow: [0.75, 0.5],
     title: 'Decibel Limiter — Never hear the spike',

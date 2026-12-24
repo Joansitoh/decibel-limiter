@@ -208,11 +208,14 @@ Chrome keeps a captured tab's player fullscreen inside the window. The content s
 Hardware-secure DRM on Windows (Widevine L1 in Chrome, `kHardwareSecureDecryption`, on by default since 143;
 PlayReady in Edge) is rendered by Media Foundation in its own process, straight to the audio device. Measured with
 PlayReady SL3000 and SL2000 in Edge 159: tab capture and `MediaElementSource` both get exact zeros while the speakers
-get full level. Software Widevine works on both paths.
+get full level. Software Widevine works on both paths. Users can force it: `chrome://flags/#enable-hardware-secure-decryption`
+in Chrome, `edge://flags/#edge-playready-drm-win10` in Edge (measured in Edge 159: PlayReady is gone, sites get Widevine).
 
 - The worklet reports input that has been **exactly zero** for 4 s, once, and once more when it comes back.
 - The content script combines it with "an element with `mediaKeys` is playing, not muted" (`#checkReachability`),
-  confirms for 2.5 s and sends `mediaReachability`. The badge turns to `!` and the popup explains what to do.
+  confirms for 2.5 s and sends `mediaReachability`. The badge turns to `!` and the popup explains what to do. The
+  verdict holds through pauses until sound arrives, and the worker keeps it in `storage.session`: pages report changes
+  only, so a restarted worker couldn't ask again.
 - Chromium also has `kEncryptedMediaWebAudioRestriction` (off by default as of December 2026). If it is ever
   enabled, `MediaElementSource` will output silence for **all** DRM media, and wiring it would mute the page: the
   element path would then have to skip elements with `mediaKeys` on Chromium. Tab capture isn't affected.

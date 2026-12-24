@@ -95,8 +95,12 @@ class Limiter {
     // `encrypted` doesn't bubble; capture phase still sees it (light DOM only — see #watchElement).
     if (CAPTURE_BLOCKS_EME) window.addEventListener('encrypted', this.#onEncrypted, opts);
     if (IS_TOP_FRAME) document.addEventListener('fullscreenchange', this.#onFullscreen, opts);
-    ['playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(t =>
-      window.addEventListener(t, () => this.#checkReachability(), opts));
+    // timeupdate: a player may attach its DRM keys after it started playing, which fires nothing.
+    ['playing', 'timeupdate', 'pause', 'ended', 'emptied', 'volumechange'].forEach(t =>
+      window.addEventListener(t, ({ target }) => {
+        this.#noteDrm(target);
+        this.#checkReachability();
+      }, opts));
     chrome.runtime.onMessage.addListener(this.#onMessage);
     this.#requestConfig();
   }
@@ -152,14 +156,16 @@ class Limiter {
    * from a Media Foundation process straight to the sound card: tab capture and Web Audio both get
    * digital silence while the user hears full volume. No extension can limit that, so say so
    * instead of showing "HQ". Verdict: a DRM element plays audibly, yet its path hears only zeros.
+   * Once reached it holds through pauses (people pause to look at the popup) until sound arrives.
    */
   #checkReachability(confirmed = false) {
     if (!extensionAlive()) return;
     this.#drmElements.forEach(el => { if (!el.isConnected) this.#drmElements.delete(el); });
     const audible = el => !el.paused && !el.ended && !el.muted && el.volume > 0 && !!el.mediaKeys;
+    const suspect = this.#unreachable ? el => el.isConnected && !!el.mediaKeys : audible;
     const unreachable = this.#config.enabled && (this.#captureActive
-      ? this.#captureSilent && [...this.#drmElements].some(audible)
-      : [...this.#graphs].some(g => g.silent && audible(g.el)));
+      ? this.#captureSilent && [...this.#drmElements].some(suspect)
+      : [...this.#graphs].some(g => g.silent && suspect(g.el)));
     if (!unreachable || confirmed) {
       clearTimeout(this.#unreachableTimer);
       this.#unreachableTimer = null;
@@ -214,9 +220,13 @@ class Limiter {
 
   #onMediaEvent = event => {
     if (!extensionAlive()) return this.#orphan();
-    if (event.target instanceof HTMLMediaElement && event.target.mediaKeys) this.#drmElements.add(event.target);
+    this.#noteDrm(event.target);
     this.#connectElement(event.target);
   };
+
+  #noteDrm(el) {
+    if (el instanceof HTMLMediaElement && el.mediaKeys) this.#drmElements.add(el);
+  }
 
   /**
    * The extension was updated or reloaded: this copy can no longer talk to it. Stop finding

@@ -334,6 +334,7 @@ assert(chrome.action.badges.get(2) === 'HQ', 'badge HQ while captured');
 await ask({ type: 'mediaReachability', unreachable: true }, { tab: { id: 2 }, frameId: 0 });
 assert(chrome.action.badges.get(2) === '!' && (await ask({ type: 'getConfig', tabId: 2 })).unreachable === true,
   'unreachable audio replaces the HQ badge and reaches the popup');
+assert(chrome.storage.session._data.unreachable_tabs?.includes(2), 'the verdict outlives the worker');
 await ask({ type: 'mediaReachability', unreachable: false }, { tab: { id: 2 }, frameId: 0 });
 assert(chrome.action.badges.get(2) === 'HQ', 'the badge comes back with the audio');
 

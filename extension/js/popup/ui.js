@@ -330,7 +330,7 @@ export function applyEnableUI(elements, enabled, animate = false) {
 /** Notice per problem (see Popup.notice): what happens, and one button that does something about it. */
 const NOTICES = {
   drm: ['noticeDrmTitle', 'noticeDrmBody', 'noticeDrmAction'],
-  drmEdge: ['noticeDrmTitle', 'noticeDrmEdgeBody', null],
+  drmEdge: ['noticeDrmTitle', 'noticeDrmEdgeBody', 'noticeDrmAction'],
   reload: ['noticeReloadTitle', 'noticeReloadBody', 'noticeReloadAction'],
   failed: ['noticeFailedTitle', 'noticeFailedBody', 'noticeFailedAction']
 };
