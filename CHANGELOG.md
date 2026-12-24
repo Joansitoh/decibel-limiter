@@ -6,6 +6,19 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-24
+
+### Fixed
+
+- The warning that a video's audio can't be limited (badge `!`) went back to `HQ` once the extension had been idle for
+  about 30 seconds or the video was paused, and never showed on players that attach their DRM keys after playback starts.
+- In Edge, that warning said no setting could avoid it. There is one, `edge://flags/#edge-playready-drm-win10`, and the
+  popup now opens it.
+
+### Project
+
+- Store screenshots and promo art show the 1.6 popup.
+
 ## [1.6.0] - 2026-12-24
 
 ### Added
@@ -134,6 +147,7 @@ Published on the Chrome Web Store without a GitHub release.
 
 See the [git history](https://github.com/Joansitoh/decibel-limiter/commits/main).
 
-[Unreleased]: https://github.com/Joansitoh/decibel-limiter/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/Joansitoh/decibel-limiter/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/Joansitoh/decibel-limiter/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/Joansitoh/decibel-limiter/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/Joansitoh/decibel-limiter/releases/tag/v1.5.2
