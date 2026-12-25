@@ -6,10 +6,6 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
-### Changed
-
-- New icon: the bars are cut level at the ceiling, and the dark tips are the peaks held back.
-
 ## [1.7.0] - 2026-12-25
 
 ### Added
@@ -36,6 +32,7 @@ The version is the one in `extension/manifest.json`.
 
 - One sound engine for both audio paths, in the limiter worklet. The browser's compressors are gone.
 - The audio path is chosen in Settings. The main screen only shows which one is protecting the tab.
+- New icon: the bars are cut level at the ceiling, and the dark tips are the peaks held back.
 
 ## [1.6.1] - 2026-12-24
 
