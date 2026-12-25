@@ -129,7 +129,31 @@ lookahead limiter, how config is resolved and how the one-tab Best quality rule 
 | `npm run test:e2e` | Loads the real extension in Playwright's Chromium (a visible window) and plays audio | Changes to content, popup, background or audio. Needs `npm ci && npx playwright install chromium` once |
 | `npm run test:reports` | Renders before/after waveform reports into `test-results/` | Changes to limiter behavior; attach the images to your PR. Needs a short video with loud moments saved as `tests/videoplayback.mp4` (gitignored, never commit it) |
 | `npm run build:firefox && npm run lint:firefox` | Builds and runs Mozilla's validator | Manifest, background or Firefox changes. CI runs it |
+| `npm run test:firefox` | Loads the real Firefox build in headless Firefox and measures what reaches the speakers (ceiling held, meter, popup) on the element path | Changes to the audio engine, `content.js` or the manifest. Needs Firefox (see below) |
 | `npm run test:hq` | Real tab capture (Best quality) | Windows only (uses a global hotkey). Optional |
+
+`npm run test:firefox` catches what Chromium can't: Firefox refuses a content script's own objects in `AudioWorkletNode`
+options, and that mistake leaves the audio unlimited while every Chromium test still passes. It is silent, opens no window
+and installs nothing. To also save a popup screenshot: `npm run test:firefox -- popup.png`.
+
+**Getting Firefox for the test.** It uses, in order: `$FIREFOX_BIN`, a portable copy at
+`%LOCALAPPDATA%\decibel-limiter-tests\firefox\firefox.exe` (macOS/Linux: a normal install), then the system Firefox.
+For a portable copy that never touches your real Firefox, download the official installer and extract it (don't run it):
+
+```powershell
+# Windows: official build, signature checked, extracted (not installed)
+$t = "$env:LOCALAPPDATA\decibel-limiter-tests\firefox"
+$exe = "$env:TEMP\firefox-setup.exe"
+Invoke-WebRequest 'https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US' -OutFile $exe
+if ((Get-AuthenticodeSignature $exe).SignerCertificate.Subject -notmatch 'Mozilla Corporation') { throw 'bad signature' }
+Start-Process $exe "/ExtractDir=$env:LOCALAPPDATA\decibel-limiter-tests\ff" -Wait
+Move-Item "$env:LOCALAPPDATA\decibel-limiter-tests\ff\core" $t; Remove-Item -Recurse "$env:LOCALAPPDATA\decibel-limiter-tests\ff", $exe
+```
+
+**DRM sites (Netflix and similar)** need your own login, so they are tested by hand, in a separate browser profile. Never
+commit a profile or cookies. Check that the popup shows sound and stays under the ceiling. With hardware DRM (Edge's
+default, and Chrome's on many PCs) the audio never reaches the browser: the expected result is the popup's warning, see
+[Audio that can't be limited](docs/ARCHITECTURE.md#audio-that-cant-be-limited-hardware-drm).
 
 **Add a check for what you fix.** A logic bug gets an assertion that fails before your change and passes after it,
 in `tests/verify-tab-handoff.mjs` (config, storage, handoff, i18n) or `tests/limiter-processor.test.js` (the

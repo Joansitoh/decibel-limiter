@@ -9,7 +9,7 @@ if (typeof importScripts === 'function') importScripts('../presets.js', 'storage
 const {
   DEFAULT_CONFIG,
   SCENARIO_PRESETS,
-  LEVELING_PROFILES,
+  TUNE_RANGES,
   SCENARIOS,
   AUDIO_PATHS,
   wantsCapture,
@@ -19,7 +19,7 @@ const {
   applyScenario
 } = self.DLPresets;
 
-/** Latest meter reading per tab and source (frame or Best quality), merged on read. */
+/** Latest meter reading per tab and source (a frame's media element, or Best quality), merged on read. */
 const meterLevels = new Map();
 const lastPopupNotify = new Map();
 /** A source that stopped reporting this long ago no longer counts (its media paused or ended). */
@@ -54,9 +54,8 @@ function sanitizeIncoming(msg) {
     audioPath: AUDIO_PATHS.has(msg.audioPath) ? msg.audioPath : undefined,
     scenario: SCENARIOS.has(msg.scenario) ? msg.scenario : 'custom',
     limiterStrength: msg.limiterStrength,
-    limiterRelease: msg.limiterRelease,
+    ...Object.fromEntries(Object.keys(TUNE_RANGES).map(key => [key, msg[key]])),
     levelingEnabled: typeof msg.levelingEnabled === 'boolean' ? msg.levelingEnabled : undefined,
-    levelingProfile: Object.hasOwn(LEVELING_PROFILES, msg.levelingProfile ?? '') ? msg.levelingProfile : null,
     global: !!msg.global
   });
 }
@@ -131,19 +130,17 @@ async function cycleScenario(tabId) {
 /** Loudest live source of a tab (several frames, or a frame + Best quality, may report). */
 function mergedLevel(tabId) {
   const sources = meterLevels.get(tabId);
-  let db = -Infinity;
-  let gainDB = 0;
-  if (!sources) return { db, gainDB };
+  let loudest = { db: -Infinity, inDb: -Infinity, gainDB: 0 };
+  if (!sources) return loudest;
   const now = Date.now();
   for (const [key, s] of sources) {
     if (now - s.at > METER_STALE_MS) {
       sources.delete(key);
       continue;
     }
-    if (s.db > db) db = s.db;
-    if (s.gainDB < gainDB) gainDB = s.gainDB;
+    if (s.db > loudest.db) loudest = { db: s.db, inDb: s.inDb, gainDB: s.gainDB };
   }
-  return { db, gainDB };
+  return loudest;
 }
 
 /** Message handlers: each returns the response (undefined = plain ack). */
@@ -270,24 +267,27 @@ const handlers = {
     if (tabId == null) return { metering: false };
     const sources = meterLevels.get(tabId) ?? new Map();
     meterLevels.set(tabId, sources);
-    const key = msg.tabId == null ? `frame:${sender.frameId ?? 0}` : 'hq';
+    // One entry per media element: a paused second player in the same frame reports silence at the
+    // same pace, and sharing a key it overwrote the one that plays.
+    const key = msg.tabId == null ? `frame:${sender.frameId ?? 0}:${msg.source ?? 0}` : 'hq';
     // Silence arrives as null: messages are JSON, which has no -Infinity.
-    sources.set(key, { db: typeof msg.db === 'number' ? msg.db : -Infinity, gainDB: typeof msg.gainDB === 'number' ? msg.gainDB : 0, at: Date.now() });
+    const level = value => (typeof value === 'number' ? value : -Infinity);
+    sources.set(key, { db: level(msg.db), inDb: level(msg.inDb), gainDB: typeof msg.gainDB === 'number' ? msg.gainDB : 0, at: Date.now() });
 
     const now = Date.now();
     const ports = meterPorts.get(tabId);
     if (ports?.size && now - (lastPopupNotify.get(tabId) ?? 0) >= POPUP_METER_INTERVAL_MS) {
       lastPopupNotify.set(tabId, now);
-      const level = mergedLevel(tabId);
+      const merged = mergedLevel(tabId);
       for (const port of ports) {
-        try { port.postMessage(level); } catch (_) { /* popup closing */ }
+        try { port.postMessage(merged); } catch (_) { /* popup closing */ }
       }
     }
     return { metering: isMetered(tabId) };
   },
 
   async getCurrentDB(_msg, tabId) {
-    if (tabId == null) return { db: -Infinity, gainDB: 0 };
+    if (tabId == null) return { db: -Infinity, inDb: -Infinity, gainDB: 0 };
     if (leaseMetering(tabId)) applyMetering(tabId);
     return mergedLevel(tabId);
   },

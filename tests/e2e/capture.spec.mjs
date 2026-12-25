@@ -21,7 +21,8 @@ async function openTone(context, origin, activeTabId) {
 }
 
 const hqConfig = (tabId, limitDB) => ({
-  type: 'setConfig', tabId, enabled: true, audioPath: 'capture', limitDB, scenario: 'custom', levelingEnabled: false
+  type: 'setConfig', tabId, enabled: true, audioPath: 'capture', limitDB, scenario: 'custom', levelingEnabled: false,
+  loudnessMargin: 0 // peaks only: a tone sits exactly at the ceiling
 });
 
 test('two tabs have Best quality at once, each with its own ceiling', async ({
@@ -91,12 +92,12 @@ test('the popup status never claims protection it cannot see', async ({ context,
   const popup = await context.newPage();
   await popup.addInitScript(id => { chrome.tabs.query = async () => [{ id, url: 'http://127.0.0.1/' }]; }, tabId);
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.locator('#pathToggle')).toHaveClass(/enabled/);
+  await expect(popup.locator('#pathStatus')).toHaveClass(/enabled/);
   await expect(popup.locator('#notice')).toBeHidden();
   await sw.evaluate(id => unreachableTabs.add(id), tabId);
   await expect(popup.locator('#notice')).toBeVisible();
   await expect(popup.locator('#noticeAction')).toBeVisible();
-  await expect(popup.locator('#pathChipLabel')).not.toBeEmpty();
+  await expect(popup.locator('#pathLabel')).not.toBeEmpty();
 });
 
 /** What hardware DRM looks like from here: a video with DRM keys "plays", and we hear only zeros. */

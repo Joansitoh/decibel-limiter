@@ -8,7 +8,7 @@ How Decibel Limiter works inside, for people changing it. For setup, tests and t
 - [Two audio paths](#two-audio-paths)
 - [The audio graph](#the-audio-graph)
 - [The lookahead limiter](#the-lookahead-limiter)
-- [Scenarios and recovery presets](#scenarios-and-recovery-presets)
+- [Scenarios and fine-tuning](#scenarios-and-fine-tuning)
 - [Configuration and storage](#configuration-and-storage)
 - [Best quality on each tab](#best-quality-on-each-tab)
 - [Messages](#messages)
@@ -18,10 +18,10 @@ How Decibel Limiter works inside, for people changing it. For setup, tests and t
 
 ## The idea in one paragraph
 
-Every sound the page plays goes through a **lookahead brickwall limiter** running in an `AudioWorklet`. The
-limiter holds back about 10 ms of audio, so it sees a loud peak *before* it is played and has already lowered the
-gain when that peak reaches the speakers. Nothing leaves the limiter above the ceiling the user chose. Optional
-"Even volume" leveling (a compressor) runs before it, and a native compressor after it acts as a last-resort net.
+Every sound the page plays goes through one **lookahead limiter** running in an `AudioWorklet`. It holds back about
+21 ms of audio, so it knows what is coming *before* it is played and has already lowered the gain by then. It limits
+peaks (nothing leaves above the ceiling), limits sustained loudness (a scream doesn't sit right at the ceiling), and
+optionally evens quiet and loud parts out ("Even volume").
 
 ## Components
 
@@ -71,7 +71,7 @@ The path is a user preference, independent of the scenario. Scenarios change onl
 
 The element path cannot be undone: once an element is routed through `MediaElementSource` it stays in the graph.
 When its tab gains Best quality (or protection is switched off), the content script keeps those graphs but sets
-them **transparent** (limiter bypassed, leveling and safety compressors neutral) so audio is not limited twice.
+them **transparent** (the worklet passes sound through) so audio is not limited twice.
 
 The content script is careful about what it wires, because a wrong wire mutes the page:
 
@@ -92,19 +92,23 @@ The content script is careful about what it wires, because a wrong wire mutes th
 
 ## The audio graph
 
-Both paths build the same chain:
+Both paths build the same chain, so they sound the same:
 
 ```
-source → leveling (DynamicsCompressor) → makeup (Gain) → limiter (AudioWorklet) → safety (DynamicsCompressor) → destination
+source → limiter (AudioWorklet) → destination
 ```
 
-- **Leveling** ("Even volume") uses one of `LEVELING_PROFILES` from `presets.js`, or is neutral (threshold 0,
-  ratio 1, makeup 1) when off. Music turns it off by default.
-- **Limiter**: the lookahead brickwall described below. While a popup shows the tab (`meter: true` in its config)
-  it reports the post-gain peak and the applied gain back to the main thread about every 25 ms; otherwise it
-  reports nothing.
-- **Safety**: `SAFETY_COMPRESSOR` (threshold −3 dB, ratio 20:1, 3 ms attack). A net, not the limiter.
-  `applySafety()` makes it transparent whenever the graph is bypassed.
+Nothing may come after the limiter. Until 1.6.1 a native `DynamicsCompressor` did, as a safety net, but that node
+applies automatic makeup gain and pushed everything 1.7 dB over the ceiling. The leveling compressor before it had
+the same hidden gain (13 to 25 dB) and reacted after the fact.
+
+Nothing may mix channels after it either. The destination is stereo and mixes 5.1 down by adding channels together,
+which put a film up to 7.7 dB over the ceiling, so every limiter node takes stereo (`limiterNodeOptions()` in
+`presets.js`) and the mix happens before the limiter. The same options carry the node's first config: a port message
+can land a few blocks late, and until then a new node would pass its sound through unlimited.
+
+While a popup shows the tab (`meter: true` in its config) the worklet reports, about every 25 ms, the highest peak
+that came in, the highest that went out, and the applied gain. Otherwise it reports nothing.
 
 The content script loads the worklet with `audioWorklet.addModule(chrome.runtime.getURL('js/limiter-processor.js'))`
 into the page's `AudioContext`, which is why that file is listed in `web_accessible_resources`.
@@ -116,37 +120,42 @@ into the page's `AudioContext`, which is why that file is listed in `web_accessi
 
 1. Each 128-sample render quantum is **copied** into a pooled slot and queued. The audio thread reuses its input
    buffers, so holding a reference would read new audio later. The pool exists because the audio thread must not
-   allocate per block (garbage collection pauses are audible as clicks).
-2. Each queued block stores the gain it needs: `min(1, ceiling / peak)`.
-3. The gain for the block being emitted is the minimum over **every** block still queued. A loud block four
-   quanta ahead already lowers the gain now.
-4. **Attack is instant** (drop straight to the required gain), so the ceiling is never exceeded.
-   **Release is gradual**, in dB per second from the recovery preset.
-5. Gain is ramped linearly across each emitted block, so changes don't click.
-6. With `LOOKAHEAD_BLOCKS = 4` the delay is 512 samples, about 10.7 ms at 48 kHz. While the buffer fills at start
-   (or after enable/disable resets it) the worklet outputs silence.
+   allocate per block (garbage collection pauses are audible as clicks). A sample that isn't a finite number
+   (a corrupt file) is stored as silence: one `Infinity` would turn the gain into `NaN` for good.
+2. Each queued block stores the gain it needs, in dB: the lowest of
+   - **Ceiling**: `limitDB - peak`.
+   - **Loud passages**: `limitDB - loudnessMargin - RMS`, over the last half of the lookahead. 0 = off, peaks only.
+   - **Even volume**: `levelingAmount` % of the distance to a target 6 dB under the ceiling, up to `levelingBoost`.
+     Under −60 dBFS it never turns the sound up, so it doesn't raise hiss.
+3. The gain is the minimum over **every** block still queued. A loud block eight quanta ahead already lowers it now.
+4. **Attack is instant**. **Release** runs at `limiterRelease` dB/s. With Even volume on it also speeds up with the
+   distance left, so a scream doesn't leave seconds of near silence behind; without it the speed is constant, or
+   music would swell between drum hits.
+5. A moving average turns the attack step into a short fade. It is shorter than the lookahead, so every value in it
+   is already safe for the block being emitted. The gain is then ramped linearly across that block.
+6. With `LOOKAHEAD_BLOCKS = 8` the delay is 1024 samples, about 21 ms at 48 kHz (more blocks at higher rates, same
+   time). While the buffer fills at start (or after enable/disable resets it) the worklet outputs silence.
 
-The release values are duplicated in `LIMITER_PRESETS` because the worklet scope cannot load `presets.js`. Keep both
-in sync.
-
-## Scenarios and recovery presets
+## Scenarios and fine-tuning
 
 From `extension/js/presets.js`:
 
-| Scenario | Ceiling | Recovery | Even volume |
-|---|---|---|---|
-| Night | −26 dBFS | Slow (`strong`, 4 dB/s) | on, `night` profile |
-| Balanced (default) | −20 dBFS | Normal (`normal`, 8 dB/s) | on, `balanced` profile |
-| Social | −30 dBFS | Slow (`strong`, 4 dB/s) | on, `social` profile |
-| Music | −12 dBFS | Fast (`soft`, 15 dB/s) | off |
+| Scenario | Ceiling | Recovery | Loud passages | Even volume |
+|---|---|---|---|---|
+| Night | −26 dBFS | `strong`, 4 dB/s | 7 dB | 80 %, up to +12 dB |
+| Balanced (default) | −20 dBFS | `normal`, 8 dB/s | 6 dB | 70 %, up to +12 dB |
+| Social | −30 dBFS | `strong`, 4 dB/s | 7 dB | 90 %, up to +16 dB |
+| Music | −12 dBFS | `soft`, 15 dB/s | 6 dB | off |
 
-Changing the ceiling, recovery or Even volume by hand sets the scenario to `custom`. The stored preset keys
-(`soft` / `normal` / `strong`) are older than their UI names (Fast / Normal / Slow); don't rename them, existing
-users have them in storage.
+Changing anything by hand sets the scenario to `custom`; picking a scenario brings its values back. `TUNE_RANGES`
+holds the limits of each number, for validation and (mirrored in `popup.html`) for the sliders. `limiterStrength`
+keeps its stored keys (`soft` / `normal` / `strong`), which win over the number; `custom` means the user's own
+`limiterRelease`.
 
 `migrateConfig()` normalizes every config that is read or received: it fills defaults, clamps the ceiling to
-−60…0 dBFS, maps removed options (`auto` path, `custom` release, `limiterFloor`) to current ones, and derives
-`captureEnabled`. Anything coming from storage, messages or an imported file goes through it.
+−60…0 dBFS and the numbers to their range, maps removed options (`auto` path, `limiterFloor`, the `levelingProfile`
+of 1.6.1 and earlier) to current ones, and derives `captureEnabled`. Anything coming from storage, messages or an
+imported file goes through it.
 
 ## Configuration and storage
 
@@ -246,7 +255,7 @@ All messages are `{ type, ... }` over `chrome.runtime` / `chrome.tabs` messaging
 | `forgetDomain` | popup → background | Remove site memory for a host |
 | `importSettings` | popup → background | Merge an imported settings file |
 | `getReviewState` / `markReviewSeen` | popup → background | Review prompt bookkeeping |
-| `updateDB` | content/offscreen → background | Meter level and gain reduction, only while metered. Replies `{ metering }`; relayed to the popup over its `meter:<tabId>` port at most every 33 ms |
+| `updateDB` | content/offscreen → background | Level in, level out and applied gain, only while metered. `source` tells the players of one frame apart. Replies `{ metering }`; relayed to the popup over its `meter:<tabId>` port at most every 33 ms |
 | `getCurrentDB` | popup → background | Loudest live level for the tab; leases metering for 3 s |
 | `start-capture` / `stop-capture` / `update-config` | background → offscreen | Drive the Best quality graph. `start-capture` carries the config because a stream id expires in seconds |
 | `capture-state` | background → offscreen | Which tabs the offscreen document processes (`{ tabs: [{ tabId, silent }] }`), asked on every worker start |

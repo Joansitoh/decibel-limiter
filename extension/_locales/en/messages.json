@@ -7,21 +7,9 @@
     "message": "Never hear the spike — protect your ears across the web",
     "description": "The description of the extension"
   },
-  "currentLevel": {
-    "message": "Current level",
-    "description": "Label for current audio level"
-  },
   "limit": {
     "message": "Ceiling",
     "description": "Label for max loudness slider on home"
-  },
-  "ceilingHint": {
-    "message": "Peaks above this are stopped",
-    "description": "Explains the ceiling slider when even-volume is off"
-  },
-  "ceilingHintEven": {
-    "message": "Peaks are stopped; quiet and loud parts are also evened out",
-    "description": "Ceiling hint when even-volume leveling is on"
   },
   "powerOffLabel": {
     "message": "Protection off",
@@ -34,10 +22,6 @@
   "mainToggleTitle": {
     "message": "Enable/Disable",
     "description": "Title for the main toggle button"
-  },
-  "pathToggleTitle": {
-    "message": "Switch between Best quality and Fullscreen-friendly",
-    "description": "Title for best-quality path toggle"
   },
   "pathHelpTitle": {
     "message": "About Best quality",
@@ -59,17 +43,6 @@
     "message": "Settings",
     "description": "Title for settings panel"
   },
-  "presetSelect": {
-    "message": "Recovery after a peak",
-    "description": "Label for strength presets"
-  },
-  "releaseTooltip": {
-    "message": "How fast volume comes back after a peak is cut. Slow = smoothest, Fast = least pumping on music.",
-    "description": "Tooltip explaining release speed"
-  },
-  "strengthSoft": { "message": "Fast", "description": "Soft limiter strength" },
-  "strengthNormal": { "message": "Normal", "description": "Normal limiter strength" },
-  "strengthStrong": { "message": "Slow", "description": "Strong limiter strength" },
   "applyAllSitesLabel": {
     "message": "Apply to all sites",
     "description": "Global persistence toggle"
@@ -83,25 +56,22 @@
   "scenarioBalanced": { "message": "Balanced", "description": "Balanced scenario" },
   "scenarioSocial": { "message": "Social", "description": "Social scenario" },
   "scenarioMusic": { "message": "Music", "description": "Music scenario" },
-  "scenarioMetaEven": { "message": "Even", "description": "Scenario meta: leveling on" },
-  "scenarioMetaStrongEven": { "message": "Strong even", "description": "Scenario meta: heavy leveling" },
-  "scenarioMetaPeaks": { "message": "Peaks only", "description": "Scenario meta: limiter only" },
   "audioPathLabel": { "message": "Audio path", "description": "Path selector label" },
   "pathCapture": { "message": "Best quality", "description": "Capture path" },
   "pathElement": { "message": "Fullscreen-friendly", "description": "Element path" },
   "levelingLabel": { "message": "Even volume", "description": "Even-volume / leveling toggle" },
   "levelingTooltip": {
-    "message": "Evens quiet and loud parts before the peak limiter. Turn off for Music-style dynamics.",
+    "message": "Brings quiet and loud parts closer together. Turn it off to keep music dynamics.",
     "description": "Even volume tooltip"
   },
   "domainSaved": { "message": "Saved", "description": "Domain remembered badge" },
   "forgetSite": { "message": "Forget", "description": "Forget domain button" },
   "statusModeEven": {
-    "message": "Even volume",
+    "message": "Loud sound limited, quiet and loud parts evened out",
     "description": "Status mode when leveling is on"
   },
   "statusModePeaks": {
-    "message": "Peaks only",
+    "message": "Loud sound limited",
     "description": "Status mode when leveling is off"
   },
   "reductionLabel": {
@@ -128,20 +98,12 @@
   },
   "coachmarkStart": { "message": "Start", "description": "Start tour" },
   "coachmarkPower": {
-    "message": "Turn protection on here. The number shows your current level in dBFS.",
+    "message": "Turn protection on here. The badge on the icon and the dot at the bottom show what protects this tab.",
     "description": "Tour step power"
   },
   "coachmarkScenarios": {
-    "message": "Night/Balanced/Social even volume + a ceiling. Music is peaks only — keeps dynamics.",
+    "message": "Pick what you're listening to. Night, Balanced and Social even the volume out; Music keeps its dynamics.",
     "description": "Tour step scenarios"
-  },
-  "coachmarkEvenVolume": {
-    "message": "Even volume smoothes quiet and loud parts. Ceiling always stops peaks above the line.",
-    "description": "Tour step even volume"
-  },
-  "coachmarkBestQuality": {
-    "message": "Best quality limits everything the tab plays. Fullscreen-friendly works only on the page's video and audio players, without capturing the tab.",
-    "description": "Tour step HQ"
   },
   "coachmarkGlobalToggle": {
     "message": "Apply to all sites overrides per-site memory. Otherwise each domain is remembered.",
@@ -173,5 +135,29 @@
   "noticeFailedBody": { "message": "The page's video and audio players are still protected." },
   "noticeFailedAction": { "message": "Try again" },
   "statusUnprotected": { "message": "Not protected right now" },
-  "noticeDrmEdgeBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Set “PlayReady DRM for Windows” to Disabled and restart Edge. Maximum video resolution may drop." }
+  "noticeDrmEdgeBody": { "message": "It uses hardware DRM: the audio goes straight to your sound card, skipping the browser. Set “PlayReady DRM for Windows” to Disabled and restart Edge. Maximum video resolution may drop." },
+  "youHear": { "message": "You hear", "description": "Label of the live output level" },
+  "legendIn": { "message": "Page", "description": "Graph legend: level the page plays" },
+  "legendOut": { "message": "You hear", "description": "Graph legend: level after limiting" },
+  "fineTuneLabel": { "message": "Fine-tune", "description": "Button and settings section with the detailed sound options" },
+  "fineTuneNote": { "message": "Picking a scenario brings its own values back.", "description": "Under the fine-tune sliders" },
+  "tuneLoudness": { "message": "Loud passages", "description": "Slider: how far sustained loud sound is held under the ceiling" },
+  "tuneLoudnessHint": { "message": "Turns down screams, crowds and dense music that stay loud, not only single peaks. Higher = quieter.", "description": "Slider hint" },
+  "tuneOff": { "message": "Off", "description": "Value of a slider at zero" },
+  "tuneRelease": { "message": "Recovery speed", "description": "Slider: release speed" },
+  "tuneReleaseHint": { "message": "How fast the volume comes back after a loud moment. Low is smoother, high is livelier.", "description": "Slider hint" },
+  "tuneAmount": { "message": "Even volume strength", "description": "Slider: leveling amount" },
+  "tuneAmountHint": { "message": "How close quiet and loud parts end up.", "description": "Slider hint" },
+  "tuneBoost": { "message": "Quiet boost limit", "description": "Slider: most gain quiet parts get" },
+  "tuneBoostHint": { "message": "The most a quiet part may be turned up. Lower it if you hear background noise.", "description": "Slider hint" },
+  "boostLabel": { "message": "Boost", "description": "How much Even volume is turning the sound up right now" },
+  "audioPathNote": { "message": "Both protect equally. Best quality also covers games and web audio; the other one never captures the tab.", "description": "Under the audio path choice" },
+  "coachmarkGraph": { "message": "The solid shape is what you hear; orange is what was held back. Drag the line to set your ceiling: nothing goes over it.", "description": "Tour step graph" },
+  "coachmarkFineTune": { "message": "The detailed options live here: loud passages, recovery speed and Even volume.", "description": "Tour step fine-tune" },
+  "legendCut": { "message": "Held back", "description": "Graph legend: the part above the ceiling that was stopped" },
+  "noteNight": { "message": "Quiet and very even, for late hours.", "description": "What the Night scenario is for" },
+  "noteBalanced": { "message": "Everyday videos and browsing.", "description": "What the Balanced scenario is for" },
+  "noteSocial": { "message": "Short clips that jump from quiet to very loud.", "description": "What the Social scenario is for" },
+  "noteMusic": { "message": "Keeps the dynamics, holds back only what is too loud.", "description": "What the Music scenario is for" },
+  "noteCustom": { "message": "Your own settings.", "description": "No scenario selected: changed by hand" }
 }

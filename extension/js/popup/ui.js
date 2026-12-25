@@ -4,9 +4,11 @@
 import { readTheme } from './theme.js';
 import { METER_MIN_DB, METER_MAX_DB, clampDB, dbToFrac, fmtDB } from './format.js';
 
-const { SCENARIO_PRESETS } = self.DLPresets;
+/** The graph shows the last 8 seconds. */
+const PLOT_COLUMNS = 160;
+const PLOT_COLUMN_MS = 50;
 
-export const WHATS_NEW_VERSION = 'hearing-guard-2026-10';
+export const WHATS_NEW_VERSION = 'fine-tune-2026-12';
 export const WHATS_NEW_STORAGE_KEY = 'seenWhatsNew';
 const CWS_URL = 'https://chromewebstore.google.com/detail/decibel-limiter/jhdflfacjalpcajleapijmclnbilnjlh';
 const AMO_URL = 'https://addons.mozilla.org/firefox/addon/decibel-limiter/';
@@ -26,9 +28,9 @@ export const STORE_URL = storeUrl();
 
 export const COACHMARK_STEPS = [
   { targetId: 'mainToggle', textKey: 'coachmarkPower', openSettings: false },
-  { targetId: 'evenVolumeToggle', textKey: 'coachmarkEvenVolume', openSettings: false },
+  { targetId: 'fader', textKey: 'coachmarkGraph', openSettings: false },
   { targetId: 'scenarioSelector', textKey: 'coachmarkScenarios', openSettings: false },
-  { targetId: 'pathToggle', textKey: 'coachmarkBestQuality', openSettings: false },
+  { targetId: 'tuneButton', textKey: 'coachmarkFineTune', openSettings: false },
   { targetId: 'globalToggle', textKey: 'coachmarkGlobalToggle', openSettings: true }
 ];
 
@@ -42,19 +44,18 @@ export function motionOk() {
 
 export function cacheElements() {
   const qs = id => document.getElementById(id);
-  const q = sel => document.querySelector(sel);
   return {
     averageDB: qs('averageDB'),
     gainReadout: qs('gainReadout'),
     fader: qs('fader'),
-    scale: qs('scale'),
-    meterTube: qs('meterTube'),
-    meterFill: qs('meterFill'),
+    plot: qs('plot'),
     limitHandle: qs('limitHandle'),
     limitTab: qs('limitTab'),
-    limitValue: qs('limitValue'),
     mainToggle: qs('mainToggle'),
-    pathToggle: qs('pathToggle'),
+    pathStatus: qs('pathStatus'),
+    pathLabel: qs('pathLabel'),
+    tuneButton: qs('tuneButton'),
+    tuneInputs: [...document.querySelectorAll('[data-tune]')],
     toggleText: qs('toggleText'),
     infoButton: qs('infoButton'),
     settingsView: qs('settingsView'),
@@ -65,13 +66,11 @@ export function cacheElements() {
     coachmarkNext: qs('coachmarkNext'),
     coachmarkSkip: qs('coachmarkSkip'),
     scenarioSelector: qs('scenarioSelector'),
-    presetSelector: qs('presetSelector'),
+    scenarioNote: qs('scenarioNote'),
     pathSelector: qs('pathSelector'),
     themeSelector: qs('themeSelector'),
     globalToggle: qs('globalToggle'),
     evenVolumeToggle: qs('evenVolumeToggle'),
-    ceilingHint: qs('ceilingHint'),
-    headerIconWrap: q('.header-icon-wrap') || q('.brand'),
     domainChip: qs('domainChip'),
     domainLabel: qs('domainLabel'),
     domainSavedBadge: qs('domainSavedBadge'),
@@ -87,8 +86,6 @@ export function cacheElements() {
     exportBtn: qs('exportBtn'),
     importBtn: qs('importBtn'),
     importFile: qs('importFile'),
-    pathChipLabel: qs('pathChipLabel'),
-    pathHelpBtn: qs('pathHelpBtn'),
     pathHelpPanel: qs('pathHelpPanel'),
     pathHelpScrim: qs('pathHelpScrim'),
     pathHelpClose: qs('pathHelpClose'),
@@ -112,40 +109,6 @@ export function localize(elements) {
   document.title = chrome.i18n.getMessage('extensionName');
   document.documentElement.lang = chrome.i18n.getUILanguage();
   if (elements.reviewLink) elements.reviewLink.href = STORE_URL;
-}
-
-export function playIntro(elements) {
-  const g = gsapRef();
-  if (!g || !motionOk()) return;
-  const top = elements.headerIconWrap?.closest('.top');
-  const fader = elements.fader;
-  const sideKids = g.utils.toArray('.side > *');
-  const foot = document.querySelector('.foot');
-  const tl = g.timeline({ defaults: { ease: 'power3.out' } });
-  tl.from(top, { y: -18, autoAlpha: 0, duration: 0.42 }, 0)
-    .from(fader, { x: -28, autoAlpha: 0, duration: 0.5 }, 0.05)
-    .from(sideKids, { y: 16, autoAlpha: 0, duration: 0.38, stagger: 0.05 }, 0.08)
-    .from(foot, { y: 12, autoAlpha: 0, duration: 0.32 }, 0.26)
-    .from('.tick', { autoAlpha: 0, x: -6, duration: 0.28, stagger: 0.016 }, 0.16)
-    .from('.handle-tab', { autoAlpha: 0, duration: 0.35 }, 0.22)
-    .from('.tube', { autoAlpha: 0.35, duration: 0.45 }, 0.1);
-}
-
-export function punch(el, limitTab, scale = 1.04) {
-  const g = gsapRef();
-  if (!g || !motionOk() || !el) return;
-  if (el === limitTab || el?.classList?.contains('handle-tab')) {
-    g.fromTo(el, { autoAlpha: 0.7 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
-    return;
-  }
-  g.fromTo(el, { scale: 1 }, {
-    scale,
-    duration: 0.12,
-    yoyo: true,
-    repeat: 1,
-    ease: 'power2.out',
-    clearProps: 'transform'
-  });
 }
 
 export function setPathHelpOpen(elements, open) {
@@ -241,51 +204,15 @@ export function setSettingsOpen(elements, open) {
   }
 }
 
-export function buildScale(elements) {
-  const scale = elements.scale;
-  if (!scale) return;
-  for (let db = METER_MAX_DB; db >= METER_MIN_DB; db -= 10) {
-    const tick = document.createElement('span');
-    const major = db % 20 === 0;
-    tick.className = `tick mono${major ? '' : ' minor'}`;
-    tick.style.setProperty('--p', dbToFrac(db));
-    if (major) tick.textContent = fmtDB(db);
-    scale.appendChild(tick);
-  }
-}
-
-export function paintScenarioLimits() {
-  document.querySelectorAll('[data-scenario-meta]').forEach(el => {
-    const id = el.dataset.scenarioMeta;
-    const p = SCENARIO_PRESETS?.[id];
-    if (!p) return;
-    const modeKey = !p.levelingEnabled
-      ? 'scenarioMetaPeaks'
-      : id === 'social'
-        ? 'scenarioMetaStrongEven'
-        : 'scenarioMetaEven';
-    const mode = chrome.i18n.getMessage(modeKey);
-    el.textContent = `${mode} · ${fmtDB(p.limitDB)}`;
-  });
-}
-
 export function paintCeiling(elements, limitDB) {
   const limit = clampDB(limitDB);
-  const { fader, limitHandle, limitTab, limitValue } = elements;
+  const { fader, limitHandle, limitTab } = elements;
   fader?.style.setProperty('--ceilp', String(dbToFrac(limit)));
   if (limitHandle) {
     limitHandle.setAttribute('aria-valuenow', String(limit));
     limitHandle.setAttribute('aria-valuetext', fmtDB(limit, 'dBFS'));
   }
   if (limitTab) limitTab.textContent = fmtDB(limit);
-  if (limitValue) limitValue.textContent = fmtDB(limit, 'dBFS');
-}
-
-export function applyCeilingHint(elements, levelingEnabled) {
-  const el = elements.ceilingHint;
-  if (!el) return;
-  const key = levelingEnabled ? 'ceilingHintEven' : 'ceilingHint';
-  el.textContent = chrome.i18n.getMessage(key) || el.textContent;
 }
 
 export function applyEnableUI(elements, enabled, animate = false) {
@@ -295,36 +222,10 @@ export function applyEnableUI(elements, enabled, animate = false) {
   const nextLabel = chrome.i18n.getMessage(on ? 'powerOnLabel' : 'powerOffLabel');
   btn?.classList.toggle('enabled', on);
   btn?.setAttribute('aria-checked', String(on));
-  document.body.classList.toggle('is-on', on);
-  elements.headerIconWrap?.classList.toggle('active', on);
-
-  const knob = btn?.querySelector('.power-switch-knob');
-  const track = btn?.querySelector('.power-switch-track');
+  if (!label || label.textContent === nextLabel) return;
   const g = gsapRef();
-  const knobX = on ? 18 : 0;
-
-  if (animate && g && motionOk() && knob) {
-    g.killTweensOf([knob, track, label].filter(Boolean));
-    g.to(knob, { x: knobX, duration: 0.32, ease: 'power3.out' });
-    if (label && label.textContent !== nextLabel) {
-      g.to(label, {
-        y: -6,
-        autoAlpha: 0,
-        duration: 0.14,
-        ease: 'power2.in',
-        onComplete: () => {
-          label.textContent = nextLabel;
-          g.fromTo(label, { y: 6, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
-        }
-      });
-    } else if (label) {
-      label.textContent = nextLabel;
-    }
-  } else {
-    if (g && knob) g.set(knob, { x: knobX });
-    else if (knob) knob.style.transform = `translateX(${knobX}px)`;
-    if (label) label.textContent = nextLabel;
-  }
+  if (animate && g && motionOk()) g.fromTo(label, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.18 });
+  label.textContent = nextLabel;
 }
 
 /** Notice per problem (see Popup.notice): what happens, and one button that does something about it. */
@@ -350,18 +251,32 @@ export function applyNotice(elements, kind) {
   notice.hidden = !kind;
 }
 
+/** What is protecting the tab right now, not what was asked for: the choice lives in Settings. */
 export function applyPathUI(elements, config, hq = 'off') {
-  // Icon and label show the preference; the highlight means Best quality is really running.
-  const prefersHq = config.audioPath !== 'element';
-  elements.pathToggle.classList.toggle('enabled', hq === 'active');
-  elements.pathToggle.setAttribute('aria-pressed', String(prefersHq));
-  const hqIcon = elements.pathToggle.querySelector('.icon-hq');
-  const fsIcon = elements.pathToggle.querySelector('.icon-fs');
-  if (hqIcon) hqIcon.hidden = !prefersHq;
-  if (fsIcon) fsIcon.hidden = prefersHq;
-  if (elements.pathChipLabel) {
-    elements.pathChipLabel.textContent = chrome.i18n.getMessage(prefersHq ? 'pathCapture' : 'pathElement');
-  }
+  const best = config.enabled ? hq === 'active' : config.audioPath !== 'element';
+  elements.pathStatus.classList.toggle('enabled', hq === 'active');
+  elements.pathLabel.textContent = chrome.i18n.getMessage(best ? 'pathCapture' : 'pathElement');
+}
+
+/** Shown value per slider. */
+const TUNE_FORMAT = {
+  loudnessMargin: v => (v ? `${v} dB` : chrome.i18n.getMessage('tuneOff')),
+  limiterRelease: v => `${v} dB/s`,
+  levelingAmount: v => `${v} %`,
+  levelingBoost: v => (v ? `+${v} dB` : chrome.i18n.getMessage('tuneOff'))
+};
+
+export function applyTuneUI(elements, config) {
+  elements.tuneInputs.forEach(input => {
+    const key = input.dataset.tune;
+    const text = TUNE_FORMAT[key](config[key]);
+    input.value = config[key];
+    input.setAttribute('aria-valuetext', text);
+    input.style.setProperty('--fill', (input.value - input.min) / (input.max - input.min));
+    document.getElementById(`${input.id}-value`).textContent = text;
+    // These two only do something while Even volume is on.
+    if (key.startsWith('leveling')) input.disabled = !config.levelingEnabled;
+  });
 }
 
 export function applyDomainChip(elements, { host, domainSaved, global }) {
@@ -376,7 +291,7 @@ export function applyDomainChip(elements, { host, domainSaved, global }) {
   elements.forgetDomain.hidden = !domainSaved || global;
 }
 
-export function applyStatusLine(elements, { enabled, levelingEnabled, hq, unprotected }, animate = false) {
+export function applyStatusLine(elements, { enabled, levelingEnabled, unprotected }, animate = false) {
   const el = elements.statusLine;
   if (!el) return;
   let next;
@@ -385,9 +300,7 @@ export function applyStatusLine(elements, { enabled, levelingEnabled, hq, unprot
   } else if (unprotected) {
     next = chrome.i18n.getMessage('statusUnprotected');
   } else {
-    const mode = chrome.i18n.getMessage(levelingEnabled ? 'statusModeEven' : 'statusModePeaks');
-    // What is protecting the tab right now, not what was asked for.
-    next = `${mode} · ${chrome.i18n.getMessage(hq === 'active' ? 'pathCapture' : 'pathElement')}`;
+    next = chrome.i18n.getMessage(levelingEnabled ? 'statusModeEven' : 'statusModePeaks');
   }
   if (next === el.textContent) return;
 
@@ -427,11 +340,7 @@ export function updateThemeButtons(elements) {
   });
 }
 
-export function updatePresetButtons(elements, activePreset) {
-  elements.presetSelector?.querySelectorAll('button').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.preset === activePreset);
-  });
-}
+const SCENARIO_NOTES = { night: 'noteNight', balanced: 'noteBalanced', social: 'noteSocial', music: 'noteMusic' };
 
 export function updateScenarioButtons(elements, active) {
   elements.scenarioSelector?.querySelectorAll('button').forEach(btn => {
@@ -439,6 +348,7 @@ export function updateScenarioButtons(elements, active) {
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-pressed', String(on));
   });
+  elements.scenarioNote.textContent = chrome.i18n.getMessage(SCENARIO_NOTES[active] ?? 'noteCustom');
 }
 
 export function updatePathSelector(elements, audioPath) {
@@ -455,72 +365,11 @@ export function syncAllUI(ctx) {
   applyPathUI(elements, config, hq);
   updatePathSelector(elements, config.audioPath);
   updateScenarioButtons(elements, config.scenario);
-  updatePresetButtons(elements, config.limiterStrength);
+  applyTuneUI(elements, config);
   applyGlobalToggleUI(elements, config.global);
   applyLevelingUI(elements, config.levelingEnabled);
   applyDomainChip(elements, { host, domainSaved, global: config.global });
-  applyCeilingHint(elements, config.levelingEnabled);
   applyStatusLine(elements, status);
-}
-
-/** Overlay thumbs that fade in on hover / while scrolling (native bars don't animate). */
-export function bindFadeScrollbars(root = document) {
-  root.querySelectorAll('.side, .sheet-scroll').forEach(el => {
-    if (el.dataset.fadeScrollBound) return;
-    el.dataset.fadeScrollBound = '1';
-    el.classList.add('fade-scroll');
-
-    const host = document.createElement('div');
-    host.className = 'fade-scroll-host';
-    el.parentNode.insertBefore(host, el);
-    host.appendChild(el);
-
-    const rail = document.createElement('div');
-    rail.className = 'fade-scroll-rail';
-    rail.hidden = true;
-    rail.setAttribute('aria-hidden', 'true');
-    const thumb = document.createElement('div');
-    thumb.className = 'fade-scroll-thumb';
-    rail.appendChild(thumb);
-    host.appendChild(rail);
-
-    let scrollTimer = 0;
-    const sync = () => {
-      const { scrollTop, scrollHeight, clientHeight } = el;
-      const overflow = scrollHeight > clientHeight + 1;
-      rail.hidden = !overflow;
-      if (!overflow) {
-        host.classList.remove('is-scrolling');
-        return;
-      }
-      const trackH = Math.max(0, rail.clientHeight || clientHeight);
-      const thumbH = Math.max(22, (clientHeight / scrollHeight) * trackH);
-      const maxTop = Math.max(0, trackH - thumbH);
-      const top =
-        scrollHeight > clientHeight
-          ? (scrollTop / (scrollHeight - clientHeight)) * maxTop
-          : 0;
-      thumb.style.height = `${thumbH}px`;
-      thumb.style.transform = `translateY(${top}px)`;
-    };
-
-    const onScroll = () => {
-      sync();
-      host.classList.add('is-scrolling');
-      window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(() => host.classList.remove('is-scrolling'), 700);
-    };
-
-    el.addEventListener('scroll', onScroll, { passive: true });
-    host.addEventListener('mouseenter', sync);
-    window.addEventListener('resize', sync);
-    requestAnimationFrame(sync);
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(sync);
-      ro.observe(el);
-      if (el.firstElementChild) ro.observe(el.firstElementChild);
-    }
-  });
 }
 
 export function bindTooltips() {
@@ -740,20 +589,84 @@ export function positionCoachmark(elements, coachmarkStepIndex) {
 }
 
 export function renderMeter(elements, { displayDB, isActive, currentGainDB, setGainVisible }) {
-  const valid = typeof displayDB === 'number' && isFinite(displayDB);
-  const { averageDB, gainReadout, meterTube } = elements;
-
-  // Post-limiter level: it can't exceed the ceiling, so what was cut shows as "Reduction".
+  const { averageDB, gainReadout } = elements;
   if (averageDB) averageDB.textContent = fmtDB(displayDB);
   if (gainReadout) {
     const show = isActive && typeof currentGainDB === 'number' && isFinite(currentGainDB);
     if (show) {
-      const reduction = Math.max(0, -currentGainDB);
-      gainReadout.textContent = `${chrome.i18n.getMessage('reductionLabel')} ${reduction.toFixed(1)} dB`;
+      const key = currentGainDB > 0.05 ? 'boostLabel' : 'reductionLabel';
+      gainReadout.textContent = `${chrome.i18n.getMessage(key)} ${Math.abs(currentGainDB).toFixed(1)} dB`;
     }
     setGainVisible(show);
   }
-  meterTube?.style.setProperty('--levelp', valid ? String(dbToFrac(displayDB)) : '0');
+}
+
+/** Scrolling history of what the page plays (behind) and what is heard (in front). */
+export class Plot {
+  #canvas;
+  #columns = [];
+  #next = 0;
+  /** Loudest values since the last column, so a short hit is never skipped. */
+  #inDB = -Infinity;
+  #outDB = -Infinity;
+  #fresh = false;
+
+  constructor(canvas) { this.#canvas = canvas; }
+
+  add(inDB, outDB) {
+    this.#inDB = Math.max(this.#inDB, inDB);
+    this.#outDB = Math.max(this.#outDB, outDB);
+    this.#fresh = true;
+  }
+
+  /**
+   * Called every frame: a new column every PLOT_COLUMN_MS, sliding in between unless motion is reduced.
+   * @param {boolean} live levels are arriving: one that is only late repeats the last column, or
+   *   every bit of jitter would look like a moment of silence
+   */
+  tick(now, limitDB, live) {
+    const due = now >= this.#next;
+    if (due) {
+      this.#next = now + PLOT_COLUMN_MS;
+      const late = live && !this.#fresh && this.#columns.length;
+      this.#columns.push(late ? this.#columns.at(-1) : [dbToFrac(this.#inDB), dbToFrac(this.#outDB)]);
+      this.#inDB = this.#outDB = -Infinity;
+      this.#fresh = false;
+      if (this.#columns.length > PLOT_COLUMNS + 2) this.#columns.shift();
+    }
+    if (!due && !motionOk()) return;
+
+    const canvas = this.#canvas;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * ratio);
+    const height = Math.round(canvas.clientHeight * ratio);
+    if (!width || !height) return;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    const g = canvas.getContext('2d');
+    const css = getComputedStyle(canvas);
+    const step = width / PLOT_COLUMNS;
+    // The newest column starts one step past the right edge and slides in until the next one is due.
+    const slide = motionOk() ? 1 - Math.max(0, this.#next - now) / PLOT_COLUMN_MS : 1;
+    const last = this.#columns.length - 1;
+    const area = (index, color) => {
+      g.fillStyle = css.getPropertyValue(color);
+      g.beginPath();
+      g.moveTo(width + (1 - slide - last) * step, height);
+      this.#columns.forEach((column, i) => g.lineTo(width + (i + 1 - slide - last) * step, height * (1 - column[index])));
+      g.lineTo(width + (1 - slide) * step, height);
+      g.fill();
+    };
+    g.clearRect(0, 0, width, height);
+    area(0, '--plot-in');
+    // What the page plays above the ceiling: the part that is held back.
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, width, height * (1 - dbToFrac(limitDB)));
+    g.clip();
+    area(0, '--accent');
+    g.restore();
+    area(1, '--plot-out');
+  }
 }
 
 export function setGainVisible(elements, gainVisibleRef, show) {

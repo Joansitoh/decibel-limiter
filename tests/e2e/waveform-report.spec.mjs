@@ -199,6 +199,7 @@ test.describe('Informes visuales por escenario', () => {
     const configOff = {
       enabled: true,
       limitDB: CEILING,
+      loudnessMargin: 0,
       levelingEnabled: false,
       levelingProfile: null,
       limiterStrength: 'normal',
@@ -215,6 +216,7 @@ test.describe('Informes visuales por escenario', () => {
     // A — igualar ON, mismo programa de audio
     const configOn = {
       ...configOff,
+      loudnessMargin: 6,
       levelingEnabled: true,
       levelingProfile: 'balanced'
     };
@@ -226,12 +228,15 @@ test.describe('Informes visuales por escenario', () => {
     const samplesOn = await recordTrace(extMessage, tabId, { ms: 9500, everyMs: 40 });
 
     const preOn = summarize(samplesOn, CEILING);
-    const preOff = summarize(samplesOff, CEILING);
-    const abPass =
-      preOn.outPeak <= CEILING + 1.5 &&
-      preOn.outRange != null &&
-      preOff.outRange != null &&
-      preOn.outRange < preOff.outRange - 1.5;
+    // Diferencia entre los tramos fuertes y los flojos. El rango mín–máx mide además el instante
+    // del cambio de tramo, que existe con cualquier limitador y tapa lo que se quiere medir.
+    const spread = samples => {
+      const outs = samples.map(s => s.outDb).filter(Number.isFinite).sort((x, y) => x - y);
+      return outs[Math.floor(outs.length * 0.9)] - outs[Math.floor(outs.length * 0.1)];
+    };
+    const spreadOn = spread(samplesOn);
+    const spreadOff = spread(samplesOff);
+    const abPass = preOn.outPeak <= CEILING + 0.1 && spreadOn < spreadOff - 1.5;
 
     const reportPage = await context.newPage();
     const { summary, compareSummary, pass, dir } = await writeAudioReport({
@@ -262,10 +267,10 @@ test.describe('Informes visuales por escenario', () => {
           ]
         },
         expectExplain:
-          'Rango de salida con igualar ON debe ser ≥1.5 dB menor que con igualar OFF. Techo respetado en ambos.',
+          'La diferencia entre tramos (percentil 90 − 10) con igualar ON debe ser ≥1.5 dB menor que con igualar OFF. Techo respetado en ambos.',
         verdictText: abPass
-          ? `PASS — rango salida ON ${preOn.outRange.toFixed(1)} dB < OFF ${preOff.outRange.toFixed(1)} dB (más parejo con igualar).`
-          : `FAIL — ON ${preOn.outRange?.toFixed(1)} dB vs OFF ${preOff.outRange?.toFixed(1)} dB (se esperaba ON más bajo).`
+          ? `PASS — diferencia ON ${spreadOn.toFixed(1)} dB < OFF ${spreadOff.toFixed(1)} dB (más parejo con igualar).`
+          : `FAIL — ON ${spreadOn.toFixed(1)} dB vs OFF ${spreadOff.toFixed(1)} dB (se esperaba ON más bajo).`
       }
     });
 
@@ -276,7 +281,7 @@ test.describe('Informes visuales por escenario', () => {
       pass,
       blurb: `ON rango ${summary.outRange?.toFixed(1)} dB vs OFF ${compareSummary?.outRange?.toFixed(1)} dB`
     });
-    console.log('Informe:', dir, { on: summary, off: compareSummary });
+    console.log('Informe:', dir, { on: summary, off: compareSummary, spreadOn, spreadOff });
     expect(pass).toBe(true);
   });
 
@@ -301,6 +306,7 @@ test.describe('Informes visuales por escenario', () => {
       await setLimiter(extMessage, tabId, {
         enabled: true,
         limitDB: CEIL_A,
+        loudnessMargin: levelingOn ? 6 : 0, // referencia: solo techo
         levelingEnabled: levelingOn,
         levelingProfile: levelingOn ? 'balanced' : null,
         limiterStrength: 'normal',
@@ -323,6 +329,7 @@ test.describe('Informes visuales por escenario', () => {
       await setLimiter(extMessage, tabId, {
         enabled: true,
         limitDB: CEIL_B,
+        loudnessMargin: levelingOn ? 6 : 0, // referencia: solo techo
         levelingEnabled: levelingOn,
         levelingProfile: levelingOn ? 'balanced' : null,
         limiterStrength: 'normal',
@@ -367,8 +374,8 @@ test.describe('Informes visuales por escenario', () => {
     const on = await runScript(true);
 
     const volStepDb = 20 * Math.log10(VOL_LOW);
-    const cushionsVol =
-      on.dropVol != null && off.dropVol != null && on.dropVol < off.dropVol - 1.0;
+    // Absoluto y no contra B: en un vídeo fuerte el techo solo ya amortigua casi toda la bajada.
+    const cushionsVol = on.dropVol != null && on.dropVol < Math.abs(volStepDb) / 2;
     const respectsCeilA =
       on.s1.outPeak <= CEIL_A + 1.5 && on.s2.outPeak <= CEIL_A + 1.5;
     const respectsCeilB =

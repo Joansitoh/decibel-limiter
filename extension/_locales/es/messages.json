@@ -7,21 +7,9 @@
     "message": "Nunca oigas el pico — protege tus oídos en la web",
     "description": "La descripción de la extensión"
   },
-  "currentLevel": {
-    "message": "Nivel actual",
-    "description": "Etiqueta para el nivel de audio actual"
-  },
   "limit": {
     "message": "Techo",
     "description": "Etiqueta del control de volumen máximo en home"
-  },
-  "ceilingHint": {
-    "message": "Todo por encima se corta antes de oírlo",
-    "description": "Explica el techo cuando igualar volumen está off"
-  },
-  "ceilingHintEven": {
-    "message": "Se cortan los picos; también se igualan partes bajas y altas",
-    "description": "Hint del techo con igualar volumen activo"
   },
   "powerOffLabel": {
     "message": "Protección apagada",
@@ -34,10 +22,6 @@
   "mainToggleTitle": {
     "message": "Activar/Desactivar",
     "description": "Título para el botón principal"
-  },
-  "pathToggleTitle": {
-    "message": "Cambiar entre Mejor calidad y Compatible con pantalla completa",
-    "description": "Título del toggle de mejor calidad"
   },
   "pathHelpTitle": {
     "message": "Sobre Mejor calidad",
@@ -59,17 +43,6 @@
     "message": "Ajustes",
     "description": "Título del panel de ajustes"
   },
-  "presetSelect": {
-    "message": "Recuperación tras un pico",
-    "description": "Etiqueta de presets de fuerza"
-  },
-  "releaseTooltip": {
-    "message": "Qué tan rápido vuelve el volumen tras cortar un pico. Lenta = más suave, Rápida = menos bombeo en música.",
-    "description": "Tooltip release"
-  },
-  "strengthSoft": { "message": "Rápida", "description": "Fuerza suave" },
-  "strengthNormal": { "message": "Normal", "description": "Fuerza normal" },
-  "strengthStrong": { "message": "Lenta", "description": "Fuerza fuerte" },
   "applyAllSitesLabel": {
     "message": "Aplicar a todos los sitios",
     "description": "Toggle global"
@@ -83,25 +56,22 @@
   "scenarioBalanced": { "message": "Equilibrado", "description": "Escenario equilibrado" },
   "scenarioSocial": { "message": "Social", "description": "Escenario social" },
   "scenarioMusic": { "message": "Música", "description": "Escenario música" },
-  "scenarioMetaEven": { "message": "Igualar", "description": "Meta escenario con leveling" },
-  "scenarioMetaStrongEven": { "message": "Igualar+", "description": "Meta escenario leveling fuerte" },
-  "scenarioMetaPeaks": { "message": "Solo picos", "description": "Meta escenario solo limiter" },
   "audioPathLabel": { "message": "Ruta de audio", "description": "Etiqueta de ruta" },
   "pathCapture": { "message": "Mejor calidad", "description": "Ruta captura" },
   "pathElement": { "message": "Compatible con pantalla completa", "description": "Ruta elemento" },
   "levelingLabel": { "message": "Igualar volumen", "description": "Toggle igualar volumen" },
   "levelingTooltip": {
-    "message": "Iguala partes bajas y altas antes del limitador de picos. Apágalo para dinámicas tipo Música.",
+    "message": "Acerca las partes bajas y las altas. Apágalo para conservar la dinámica de la música.",
     "description": "Tooltip igualar volumen"
   },
   "domainSaved": { "message": "Guardado", "description": "Badge dominio" },
   "forgetSite": { "message": "Olvidar", "description": "Olvidar dominio" },
   "statusModeEven": {
-    "message": "Igualando volumen",
+    "message": "Sonido fuerte limitado y volumen igualado",
     "description": "Modo de estado con leveling"
   },
   "statusModePeaks": {
-    "message": "Solo picos",
+    "message": "Sonido fuerte limitado",
     "description": "Modo de estado sin leveling"
   },
   "reductionLabel": {
@@ -128,20 +98,12 @@
   },
   "coachmarkStart": { "message": "Empezar", "description": "Empezar tour" },
   "coachmarkPower": {
-    "message": "Activa la protección aquí. El número es el nivel actual en dBFS.",
+    "message": "Activa la protección aquí. La insignia del icono y el punto de abajo indican qué protege esta pestaña.",
     "description": "Tour botón de potencia"
   },
   "coachmarkScenarios": {
-    "message": "Noche/Equilibrado/Social igualan volumen + techo. Música es solo picos — mantiene dinámicas.",
+    "message": "Elige qué estás escuchando. Noche, Equilibrado y Social igualan el volumen; Música conserva su dinámica.",
     "description": "Tour escenarios"
-  },
-  "coachmarkEvenVolume": {
-    "message": "Igualar volumen suaviza bajos y altos. El techo siempre corta los picos por encima de la línea.",
-    "description": "Tour igualar volumen"
-  },
-  "coachmarkBestQuality": {
-    "message": "Mejor calidad limita todo lo que suena en la pestaña. Compatible con pantalla completa actúa solo en los reproductores de la página, sin capturar la pestaña.",
-    "description": "Tour HQ"
   },
   "coachmarkGlobalToggle": {
     "message": "Aplicar a todos los sitios anula la memoria por dominio. Si no, cada sitio se recuerda.",
@@ -173,5 +135,29 @@
   "noticeFailedBody": { "message": "Los reproductores de vídeo y audio de la página siguen protegidos." },
   "noticeFailedAction": { "message": "Reintentar" },
   "statusUnprotected": { "message": "Ahora mismo sin proteger" },
-  "noticeDrmEdgeBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Pon «PlayReady DRM for Windows» en Deshabilitado y reinicia Edge. Puede bajar la resolución máxima del vídeo." }
+  "noticeDrmEdgeBody": { "message": "Usa DRM por hardware: el audio va directo a la tarjeta de sonido sin pasar por el navegador. Pon «PlayReady DRM for Windows» en Deshabilitado y reinicia Edge. Puede bajar la resolución máxima del vídeo." },
+  "youHear": { "message": "Escuchas", "description": "Label of the live output level" },
+  "legendIn": { "message": "Página", "description": "Graph legend: level the page plays" },
+  "legendOut": { "message": "Escuchas", "description": "Graph legend: level after limiting" },
+  "fineTuneLabel": { "message": "Ajuste fino", "description": "Button and settings section with the detailed sound options" },
+  "fineTuneNote": { "message": "Al elegir un escenario vuelven sus propios valores.", "description": "Under the fine-tune sliders" },
+  "tuneLoudness": { "message": "Partes fuertes", "description": "Slider: how far sustained loud sound is held under the ceiling" },
+  "tuneLoudnessHint": { "message": "Baja gritos, multitudes y música densa que se mantienen fuertes, no solo picos sueltos. Más alto = más bajo suenan.", "description": "Slider hint" },
+  "tuneOff": { "message": "No", "description": "Value of a slider at zero" },
+  "tuneRelease": { "message": "Velocidad de recuperación", "description": "Slider: release speed" },
+  "tuneReleaseHint": { "message": "Lo rápido que vuelve el volumen tras un momento fuerte. Bajo es más suave; alto, más vivo.", "description": "Slider hint" },
+  "tuneAmount": { "message": "Fuerza de Igualar volumen", "description": "Slider: leveling amount" },
+  "tuneAmountHint": { "message": "Cuánto se acercan las partes bajas y las altas.", "description": "Slider hint" },
+  "tuneBoost": { "message": "Límite de subida", "description": "Slider: most gain quiet parts get" },
+  "tuneBoostHint": { "message": "Lo máximo que se sube una parte baja. Redúcelo si oyes ruido de fondo.", "description": "Slider hint" },
+  "boostLabel": { "message": "Subida", "description": "How much Even volume is turning the sound up right now" },
+  "audioPathNote": { "message": "Las dos protegen igual. Mejor calidad cubre también juegos y audio web; la otra nunca captura la pestaña.", "description": "Under the audio path choice" },
+  "coachmarkGraph": { "message": "La forma sólida es lo que escuchas; en naranja, lo que se ha frenado. Arrastra la línea para fijar tu techo: nada lo supera.", "description": "Tour step graph" },
+  "coachmarkFineTune": { "message": "Aquí están las opciones detalladas: partes fuertes, velocidad de recuperación e Igualar volumen.", "description": "Tour step fine-tune" },
+  "legendCut": { "message": "Frenado", "description": "Graph legend: the part above the ceiling that was stopped" },
+  "noteNight": { "message": "Bajo y muy parejo, para la noche.", "description": "What the Night scenario is for" },
+  "noteBalanced": { "message": "Para los vídeos y la navegación de cada día.", "description": "What the Balanced scenario is for" },
+  "noteSocial": { "message": "Clips cortos que saltan de muy bajo a muy alto.", "description": "What the Social scenario is for" },
+  "noteMusic": { "message": "Respeta la dinámica y frena solo lo excesivo.", "description": "What the Music scenario is for" },
+  "noteCustom": { "message": "Tus propios ajustes.", "description": "No scenario selected: changed by hand" }
 }

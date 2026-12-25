@@ -13,14 +13,9 @@ import {
   WHATS_NEW_STORAGE_KEY,
   cacheElements,
   localize,
-  playIntro,
-  punch,
   setPathHelpOpen,
   setSettingsOpen,
-  buildScale,
-  paintScenarioLimits,
   paintCeiling,
-  applyCeilingHint,
   applyEnableUI,
   applyPathUI,
   applyDomainChip,
@@ -29,20 +24,18 @@ import {
   applyGlobalToggleUI,
   applyLevelingUI,
   updateThemeButtons,
-  updatePresetButtons,
+  applyTuneUI,
   updateScenarioButtons,
   updatePathSelector,
   syncAllUI,
   bindTooltips,
-  bindFadeScrollbars,
   showCoachmarkStep,
   positionCoachmark,
   endCoachmark,
   isCoachmarkOpen,
   renderMeter,
-  setGainVisible,
-  gsapRef,
-  motionOk
+  Plot,
+  setGainVisible
 } from './ui.js';
 import {
   identifyActiveTab,
@@ -61,6 +54,8 @@ const {
 
 /** How often the open popup re-reads the tab's state (capture started, DRM detected…). */
 const STATUS_POLL_MS = 1500;
+/** No level for this long: the media paused or ended (sources stop reporting then). */
+const LEVEL_STALE_MS = 300;
 /** The browser setting that makes DRM audio go through the browser again. Only an extension can link to these. */
 const DRM_FLAG_URLS = {
   drm: 'chrome://flags/#enable-hardware-secure-decryption',
@@ -80,6 +75,8 @@ class Popup {
     this.config = migrateConfig({});
     this.currentDB = null;
     this.currentGainDB = null;
+    this.plot = null;
+    this.levelAt = -Infinity;
     this.lastRender = 0;
     this.displayedDB = null;
     this.dragging = false;
@@ -94,11 +91,10 @@ class Popup {
 
   async init() {
     this.elements = cacheElements();
+    this.plot = new Plot(this.elements.plot);
     // Best quality is Chromium-only (tabCapture); elsewhere the element path is the only one.
     if (!chrome.tabCapture) this.hideHqUI();
     localize(this.elements);
-    buildScale(this.elements);
-    paintScenarioLimits();
     updateThemeButtons(this.elements);
     this.bindUIEvents();
     this.bindFader();
@@ -109,18 +105,14 @@ class Popup {
     this.pollStatus();
     this.requestDB();
     this.startMeterLoop();
-    playIntro(this.elements);
     this.checkWhatsNew();
     this.maybeShowReview();
   }
 
   hideHqUI() {
-    const el = this.elements;
-    document.querySelector('.foot-block')?.setAttribute('hidden', '');
-    el.pathSelector?.previousElementSibling?.setAttribute('hidden', '');
-    el.pathSelector?.setAttribute('hidden', '');
-    const i = COACHMARK_STEPS.findIndex(st => st.targetId === 'pathToggle');
-    if (i >= 0) COACHMARK_STEPS.splice(i, 1);
+    const { pathStatus, pathSelector } = this.elements;
+    [pathStatus, pathSelector, pathSelector.previousElementSibling, document.getElementById('pathNote')]
+      .forEach(el => { el.hidden = true; });
   }
 
   uiCtx() {
@@ -188,7 +180,6 @@ class Popup {
     return {
       enabled: this.config.enabled,
       levelingEnabled: this.config.levelingEnabled,
-      hq: this.hqState(),
       unprotected: ['drm', 'drmEdge', 'reload'].includes(this.notice())
     };
   }
@@ -274,18 +265,17 @@ class Popup {
     this.config.levelingEnabled = !this.config.levelingEnabled;
     this.config.scenario = 'custom';
     applyLevelingUI(this.elements, this.config.levelingEnabled);
-    applyCeilingHint(this.elements, this.config.levelingEnabled);
+    applyTuneUI(this.elements, this.config);
     applyStatusLine(this.elements, this.statusArgs(), true);
     updateScenarioButtons(this.elements, 'custom');
     this.saveConfig();
   }
 
   bindFader() {
-    const { fader, meterTube, limitHandle } = this.elements;
-    if (!fader || !meterTube || !limitHandle) return;
+    const { fader, plot, limitHandle } = this.elements;
 
     const setFromY = clientY => {
-      const r = meterTube.getBoundingClientRect();
+      const r = plot.getBoundingClientRect();
       const frac = Math.max(0, Math.min(1, 1 - (clientY - r.top) / r.height));
       this.setLimit(METER_MIN_DB + frac * (METER_MAX_DB - METER_MIN_DB));
     };
@@ -296,7 +286,6 @@ class Popup {
       fader.setPointerCapture(e.pointerId);
       limitHandle.focus({ preventScroll: true });
       setFromY(e.clientY);
-      punch(this.elements.limitTab, this.elements.limitTab, 1.12);
       e.preventDefault();
     });
     fader.addEventListener('pointermove', e => {
@@ -354,22 +343,12 @@ class Popup {
       }
     });
 
-    el.pathToggle.addEventListener('click', e => {
-      e.stopPropagation();
-      this.config.audioPath = this.config.audioPath === 'element' ? 'capture' : 'element';
-      this.config.captureEnabled = wantsCapture(this.config);
-      applyPathUI(el, this.config, this.hqState());
-      updatePathSelector(el, this.config.audioPath);
-      applyStatusLine(el, this.statusArgs(), true);
-      punch(el.pathToggle, el.limitTab);
-      this.saveConfig();
-    });
-
     el.infoButton?.addEventListener('click', () => setSettingsOpen(el, true));
+    el.tuneButton.addEventListener('click', () => setSettingsOpen(el, true));
     el.closeSettings?.addEventListener('click', () => setSettingsOpen(el, false));
 
     const closePathHelp = () => setPathHelpOpen(el, false);
-    el.pathHelpBtn?.addEventListener('click', () => setPathHelpOpen(el, true));
+    el.pathStatus.addEventListener('click', () => setPathHelpOpen(el, true));
     el.pathHelpClose?.addEventListener('click', closePathHelp);
     el.pathHelpGotIt?.addEventListener('click', closePathHelp);
     el.pathHelpScrim?.addEventListener('click', closePathHelp);
@@ -390,11 +369,6 @@ class Popup {
       if (!btn) return;
       this.config = applyScenario(this.config, btn.dataset.scenario);
       this.refreshUI();
-      punch(btn, el.limitTab, 1.03);
-      const g = gsapRef();
-      if (g && motionOk() && el.limitTab) {
-        g.fromTo(el.limitTab, { autoAlpha: 0.55 }, { autoAlpha: 1, duration: 0.25, ease: 'power2.out' });
-      }
       this.saveConfig();
     });
 
@@ -411,7 +385,7 @@ class Popup {
     el.pathSelector?.addEventListener('click', e => {
       const btn = e.target.closest('[data-path]');
       if (!btn) return;
-      // Path is independent of the scenario (same as the footer chip).
+      // Path is independent of the scenario.
       this.config.audioPath = btn.dataset.path;
       this.config.captureEnabled = wantsCapture(this.config);
       updatePathSelector(el, this.config.audioPath);
@@ -420,14 +394,15 @@ class Popup {
       this.saveConfig();
     });
 
-    el.presetSelector?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-preset]');
-      if (!btn) return;
-      this.config = migrateConfig({ ...this.config, limiterStrength: btn.dataset.preset, scenario: 'custom' });
-      updatePresetButtons(el, this.config.limiterStrength);
+    el.tuneInputs.forEach(input => input.addEventListener('input', () => {
+      const key = input.dataset.tune;
+      this.config[key] = Number(input.value);
+      if (key === 'limiterRelease') this.config.limiterStrength = 'custom';
+      this.config.scenario = 'custom';
+      applyTuneUI(el, this.config);
       updateScenarioButtons(el, 'custom');
       this.saveConfig();
-    });
+    }));
 
     el.globalToggle?.addEventListener('click', () => {
       this.config.global = !this.config.global;
@@ -539,7 +514,6 @@ class Popup {
     });
 
     bindTooltips();
-    bindFadeScrollbars();
   }
 
   /**
@@ -565,8 +539,10 @@ class Popup {
   /** Levels arrive as JSON, where silence (-Infinity) becomes null. */
   applyLevel(msg) {
     if (!msg) return;
+    this.levelAt = performance.now();
     if ('db' in msg) this.currentDB = typeof msg.db === 'number' ? msg.db : -Infinity;
     if (typeof msg.gainDB === 'number') this.currentGainDB = msg.gainDB;
+    if (this.config.enabled) this.plot.add(typeof msg.inDb === 'number' ? msg.inDb : -Infinity, this.currentDB ?? -Infinity);
   }
 
   async checkWhatsNew() {
@@ -612,7 +588,8 @@ class Popup {
     const step = (now) => {
       requestAnimationFrame(step);
       const isActive = this.config.enabled;
-      const raw = isActive ? this.currentDB : null;
+      const live = isActive && now - this.levelAt < LEVEL_STALE_MS;
+      const raw = live ? this.currentDB : null;
       let target = (raw === null || !isFinite(raw)) ? null : raw;
       if (target === null) this.displayedDB = null;
       else if (this.displayedDB === null || !isFinite(this.displayedDB)) this.displayedDB = target;
@@ -624,10 +601,11 @@ class Popup {
       this.lastRender = now;
       renderMeter(this.elements, {
         displayDB: this.displayedDB,
-        isActive,
+        isActive: live,
         currentGainDB: this.currentGainDB,
         setGainVisible: show => setGainVisible(this.elements, this.gainVisible, show)
       });
+      this.plot.tick(now, this.config.limitDB, live);
     };
     requestAnimationFrame(step);
   }

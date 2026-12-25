@@ -6,6 +6,31 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+### Added
+
+- Fine-tune, in Settings and one tap from the main screen: loud passages, recovery speed, Even volume strength and
+  quiet boost limit. Recovery accepts any value again, not only Fast, Normal and Slow.
+- A live graph in the popup: what the page plays against what you hear, with the ceiling as a line you can drag.
+
+### Fixed
+
+- Everything played up to 1.7 dB over the ceiling, in every scenario and on both audio paths: the browser compressor
+  that ran after the limiter as a safety net adds makeup gain of its own.
+- Loud passages started much louder than what came before them. Only peaks were limited, so a scream or dense music
+  could sit right at the ceiling. Sustained loudness is now limited too, from the first moment.
+- Even volume could turn background hiss up by as much as 31 dB. The boost now has a limit and ignores hiss.
+- The level meter missed short peaks between two readings.
+- The level meter showed silence while sound was playing when the page had a second, paused player.
+- On the Fullscreen-friendly path, a player that was already sounding could play a few milliseconds at full volume
+  at the moment the limiter took it over.
+- One corrupt sample in an audio file (an infinite value) left the player silent until protection was turned off
+  and on again.
+
+### Changed
+
+- One sound engine for both audio paths, in the limiter worklet. The browser's compressors are gone.
+- The audio path is chosen in Settings. The main screen only shows which one is protecting the tab.
+
 ## [1.6.1] - 2026-12-24
 
 ### Fixed

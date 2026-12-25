@@ -43,6 +43,31 @@ test.describe('Decibel Limiter live', () => {
     expect(await popup.evaluate(() => chrome.storage.local.get('seenWhatsNew'))).toHaveProperty('seenWhatsNew');
   });
 
+  test('fine-tune sliders are saved and a scenario brings its own values back', async ({ context, extensionId }) => {
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await popup.locator('#coachmarkSkip').click();
+    await popup.locator('#tuneButton').click();
+    await popup.locator('#tune-limiterRelease').fill('23');
+    await popup.locator('#tune-loudnessMargin').fill('0');
+    await expect(popup.locator('#tune-limiterRelease-value')).toHaveText('23 dB/s');
+
+    const saved = () => popup.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const { limiterRelease, loudnessMargin, scenario } = await chrome.runtime.sendMessage({ type: 'getConfig', tabId: tab.id });
+      return { limiterRelease, loudnessMargin, scenario };
+    });
+    await expect.poll(saved).toEqual({ limiterRelease: 23, loudnessMargin: 0, scenario: 'custom' });
+    await popup.reload();
+    await expect(popup.locator('#tune-limiterRelease')).toHaveValue('23');
+
+    await popup.locator('[data-scenario="night"]').click();
+    await expect.poll(saved).toEqual({ limiterRelease: 4, loudnessMargin: 7, scenario: 'night' });
+    // Even volume off: its two sliders do nothing, so they can't be moved.
+    await popup.locator('#evenVolumeToggle').click();
+    await expect(popup.locator('#tune-levelingAmount')).toBeDisabled();
+  });
+
   test('element path meters live audio from test page', async ({
     context,
     fixtureServer,
