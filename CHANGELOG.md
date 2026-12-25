@@ -6,6 +6,10 @@ The version is the one in `extension/manifest.json`.
 
 ## [Unreleased]
 
+### Changed
+
+- New icon: the bars are cut level at the ceiling, and the dark tips are the peaks held back.
+
 ## [1.7.0] - 2026-12-25
 
 ### Added

@@ -24,7 +24,7 @@ JavaScript, no framework, no bundler, no runtime dependencies. What ships is exa
 | `extension/_locales/` | Every user-facing string (`en`, `es`) |
 | `tests/verify-tab-handoff.mjs` | Main unit check (`npm test`); also runs `tests/limiter-processor.test.js` |
 | `tests/e2e/` | Playwright tests that load the real extension in Chromium |
-| `scripts/` | `build.mjs` (store zips: Chrome, Edge, Firefox), `build-firefox.mjs` (Firefox folder), `store-art.mjs` (store images) |
+| `scripts/` | `build.mjs` (store zips: Chrome, Edge, Firefox), `build-firefox.mjs` (Firefox folder), `store-art.mjs` (store images), `icons.mjs` (draws `extension/icons/`) |
 | `img/store/` | Generated store art. Never edit the PNGs by hand: change `scripts/store-art.mjs` and run `npm run store-art` |
 | `dist/`, `test-results/` | Generated, gitignored. Never edit |
 
