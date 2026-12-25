@@ -34,6 +34,7 @@ JavaScript, no framework, no bundler, no runtime dependencies. What ships is exa
 npm test                    # unit checks, no browser needed. Run before every commit
 npm ci && npx playwright install chromium   # once, for e2e
 npm run test:e2e            # loads the extension in Playwright's Chromium
+npm run test:firefox        # loads the real Firefox build in headless Firefox and measures the output (CONTRIBUTING.md)
 npm run build:firefox       # dist/firefox/, for loading in Firefox
 npm run build               # store zips (Chrome, Edge, Firefox) in dist/ (releases are built by CI, see docs/RELEASING.md)
 npm run lint:firefox        # Mozilla's validator on dist/firefox/ (run build:firefox first)
@@ -51,8 +52,10 @@ elsewhere; say you couldn't.
 - **One shared scope in the service worker.** The background files are `importScripts`'d together. Never add a
   top-level `const`/`let`/`class` name that another background file also declares, and don't destructure
   `self.DLPresets` at the top of `storage.js` or `capture.js`. A duplicate kills the worker silently.
-- **Keep the mirrors in sync.** Release speeds live in both `presets.js` (`STRENGTH_PRESETS`) and
-  `limiter-processor.js` (`LIMITER_PRESETS`); the worklet can't import. The store art mirrors popup tokens and icons.
+- **Nothing after the limiter.** No audio node may follow the worklet: a native `DynamicsCompressor` adds makeup gain
+  and breaks the ceiling.
+- **Keep the mirrors in sync.** `TUNE_RANGES` in `presets.js` and the sliders' `min`/`max` in `popup.html`. The store
+  art captures the real popup: run `npm run store-art` when its look changes.
 - **Don't answer messages you don't own.** `onMessage` listeners return nothing for unknown types. Only the owner
   returns `true` / calls `sendResponse`. The popup never answers.
 - **Validate at the trust boundary.** Messages, storage and imported files go through `migrateConfig()` (and

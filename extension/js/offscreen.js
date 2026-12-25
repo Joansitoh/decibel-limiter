@@ -6,8 +6,6 @@
  * @module OffscreenAudioProcessor
  */
 
-const { applyLeveling, applySafety, levelingProfileFor } = self.DLPresets;
-
 const HANDLED = new Set(['start-capture', 'stop-capture', 'update-config', 'capture-state']);
 const RESUME_TIMEOUT_MS = 1000;
 
@@ -38,20 +36,10 @@ class CaptureSession {
     await ctx.audioWorklet.addModule(chrome.runtime.getURL('js/limiter-processor.js'));
 
     // Worklet node first: if it can't be created, nothing has been routed yet.
-    this.limiter = new AudioWorkletNode(ctx, 'limiter-processor');
-    this.leveling = ctx.createDynamicsCompressor();
-    this.makeup = ctx.createGain();
-    this.safety = ctx.createDynamicsCompressor();
+    this.limiter = new AudioWorkletNode(ctx, 'limiter-processor', self.DLPresets.limiterNodeOptions(this.#workletConfig()));
     this.limiter.port.onmessage = event => this.#onWorklet(event.data);
 
-    // source → leveling → makeup → lookahead → safety → dest
-    ctx.createMediaStreamSource(this.stream)
-      .connect(this.leveling)
-      .connect(this.makeup)
-      .connect(this.limiter)
-      .connect(this.safety)
-      .connect(ctx.destination);
-    this.applyConfig();
+    ctx.createMediaStreamSource(this.stream).connect(this.limiter).connect(ctx.destination);
 
     // The captured tab is silent locally while captured: a suspended context would mute it.
     // resume() never settles while autoplay is blocked; bounded so the start fails instead.
@@ -77,14 +65,11 @@ class CaptureSession {
 
   applyConfig(config = null) {
     if (config && typeof config === 'object') this.config = { ...this.config, ...config };
-    if (!this.limiter) return;
-    const on = this.config.enabled !== false;
-    this.limiter.port.postMessage({
-      type: 'config',
-      config: { ...this.config, meter: !!this.config.metering, watchSilence: true }
-    });
-    applyLeveling(this.leveling, this.makeup, on ? levelingProfileFor(this.config) : null);
-    applySafety(this.safety, on);
+    this.limiter?.port.postMessage({ type: 'config', config: this.#workletConfig() });
+  }
+
+  #workletConfig() {
+    return { ...this.config, meter: !!this.config.metering, watchSilence: true };
   }
 
   #onWorklet(data) {
@@ -98,6 +83,7 @@ class CaptureSession {
     chrome.runtime.sendMessage({
       type: 'updateDB',
       db: Number.isFinite(data.db) ? data.db : null, // messages are JSON: silence travels as null
+      inDb: Number.isFinite(data.inDb) ? data.inDb : null,
       gainDB: data.gain > 0 ? 20 * Math.log10(data.gain) : 0,
       tabId: this.tabId
     }).then(resp => {

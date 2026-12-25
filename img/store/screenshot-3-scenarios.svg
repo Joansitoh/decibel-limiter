@@ -11,7 +11,6 @@
     </radialGradient>
     <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill="#ccccdc" opacity="0.07"/></pattern>
     <filter id="shadow" x="-30%" y="-20%" width="160%" height="150%"><feDropShadow dx="0" dy="24" stdDeviation="26" flood-color="#000" flood-opacity="0.55"/></filter>
-    <filter id="glow" x="-50%" y="-80%" width="200%" height="260%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#ff780a" flood-opacity="0.45"/></filter>
     <linearGradient id="orange" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff6a00"/><stop offset="1" stop-color="#ffa040"/></linearGradient>
     <linearGradient id="fadeGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff" stop-opacity="0"/><stop offset="0.3" stop-color="#fff"/></linearGradient>
     <mask id="fadeIn" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#fadeGrad)"/></mask>
@@ -23,7 +22,7 @@
     <text x="96" y="112" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="650" fill="#ff780a" letter-spacing="3">SCENARIOS</text>
     <text x="92" y="178" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="54" font-weight="700" fill="#f3f4f8">One tap for every moment.</text>
     <text x="96" y="224" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="400" fill="rgba(204,204,220,0.75)">Each scenario sets the ceiling, recovery and volume evening for you.</text>
-    <text x="96" y="254" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="400" fill="rgba(204,204,220,0.75)">Drag the ceiling any time to make it your own.</text>
+    <text x="96" y="254" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="400" fill="rgba(204,204,220,0.75)">Drag the ceiling or open Fine-tune to make it your own.</text>
     
       <rect x="96" y="318" width="256" height="330" rx="22" fill="#181b1f" stroke="rgba(204,204,220,0.12)" stroke-width="1"/>
       <circle cx="148" cy="378" r="28" fill="#22252b"/>
@@ -58,9 +57,9 @@
       
       <text x="955" y="452" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="30" font-weight="700" fill="#f3f4f8">Music</text>
       <text x="955" y="494" font-family="'JetBrains Mono', Consolas, monospace" font-size="22" font-weight="650" fill="#ccccdc">−12 dBFS</text>
-      <rect x="955" y="510" width="100" height="26" rx="13" fill="#22252b"/>
-      <text x="967" y="528" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="rgba(204,204,220,0.75)">Peaks only</text>
-      <text x="955" y="572" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">Keeps the dynamics of</text><text x="955" y="594" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">music — only the real</text><text x="955" y="616" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">spikes are caught.</text>
+      <rect x="955" y="510" width="107.6" height="26" rx="13" fill="#22252b"/>
+      <text x="967" y="528" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="rgba(204,204,220,0.75)">Limits only</text>
+      <text x="955" y="572" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">Keeps the dynamics of</text><text x="955" y="594" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">music. Only what gets</text><text x="955" y="616" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400" fill="rgba(204,204,220,0.75)">too loud is held back.</text>
     <text x="96" y="712" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="17" font-weight="400" fill="rgba(204,204,220,0.55)">Cycle scenarios from anywhere:</text>
     <rect x="352" y="690" width="52" height="32" rx="7" fill="#22252b" stroke="rgba(204,204,220,0.22)"/><text x="363" y="711" font-family="'JetBrains Mono', Consolas, monospace" font-size="14" font-weight="600" fill="#ccccdc">Alt</text><text x="414" y="712" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="17" font-weight="400" fill="rgba(204,204,220,0.55)">+</text><rect x="432" y="690" width="72" height="32" rx="7" fill="#22252b" stroke="rgba(204,204,220,0.22)"/><text x="443" y="711" font-family="'JetBrains Mono', Consolas, monospace" font-size="14" font-weight="600" fill="#ccccdc">Shift</text><text x="514" y="712" font-family="Outfit, 'Segoe UI', system-ui, sans-serif" font-size="17" font-weight="400" fill="rgba(204,204,220,0.55)">+</text><rect x="532" y="690" width="32" height="32" rx="7" fill="#22252b" stroke="rgba(204,204,220,0.22)"/><text x="543" y="711" font-family="'JetBrains Mono', Consolas, monospace" font-size="14" font-weight="600" fill="#ccccdc">S</text>
   

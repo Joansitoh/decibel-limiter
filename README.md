@@ -59,8 +59,9 @@ no build step: load the `extension/` folder as an unpacked extension.
 
 1. Click the Decibel Limiter icon in the toolbar.
 2. Turn **Protection** on.
-3. Pick a scenario, or drag the orange ceiling line on the meter. Peaks above it are stopped.
-4. Optionally switch the audio path with the chip at the bottom of the popup.
+3. Pick a scenario, or drag the orange ceiling line on the graph. Nothing goes over it.
+4. Want more control? **Fine-tune** has loud passages, recovery speed and Even volume strength. The audio path is in
+   Settings too.
 
 The badge on the icon shows `HQ` when Best quality is active on the tab and `ON` when it's protected inside the
 page. Any number of tabs can use Best quality at once. `!` means the page is playing audio no extension can limit
@@ -76,14 +77,14 @@ page. Any number of tabs can use Best quality at once. `!` means the page is pla
 ## How it works
 
 ```
-page or tab audio → Even volume (optional) → lookahead limiter (AudioWorklet) → safety compressor → speakers
+page or tab audio → lookahead limiter with loudness control and Even volume (AudioWorklet) → speakers
 ```
 
 - **Best quality** uses `chrome.tabCapture` and processes the tab's audio in an offscreen document.
 - **Fullscreen-friendly** connects each `<audio>`/`<video>` element on the page (including open shadow DOM and
   elements added later) to the same chain.
-- The limiter buffers four 128-sample blocks (about 10.7 ms at 48 kHz). Each block's required gain is known before
-  it plays, so attack is instant and the output never exceeds the ceiling.
+- The limiter buffers eight 128-sample blocks (about 21 ms at 48 kHz). Each block's required gain is known before
+  it plays, so loud sound is already turned down when it starts and the output never exceeds the ceiling.
 
 The full picture (config resolution, how Best quality starts on each tab, messages, Firefox specifics) is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -128,14 +129,14 @@ the site falls back to software DRM, which can be limited. In Edge the setting i
 <summary><strong>The player's fullscreen button doesn't work well</strong></summary>
 
 On Best quality the extension makes the window fullscreen together with the player. If something still looks wrong,
-switch that site to **Fullscreen-friendly** with the chip at the bottom of the popup (it's remembered per site).
+switch that site to **Fullscreen-friendly** in Settings, under Audio path (it's remembered per site).
 </details>
 
 <details>
 <summary><strong>Audio sounds squashed or pumps</strong></summary>
 
-Raise the ceiling a few dB, turn off **Even volume**, or try another recovery speed in Settings (Fast comes back
-sooner after a peak, Slow is smoother). Very dynamic content at a low ceiling will always be limited hard; that's
+Raise the ceiling a few dB, turn off **Even volume**, or open **Fine-tune** and lower **Loud passages** or change
+the recovery speed (low is smoother, high comes back sooner). Very dynamic content at a low ceiling will always be limited hard; that's
 the protection working.
 </details>
 

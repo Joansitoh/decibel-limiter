@@ -32,17 +32,32 @@ assert(presets.hostFromUrl('https://music.youtube.com/') === 'music.youtube.com'
 
 // Config normalization (consistency audit 2026-10-19)
 const music = presets.applyScenario({ enabled: true, audioPath: 'element' }, 'music');
-assert(presets.migrateConfig({ ...music, levelingEnabled: true }).levelingProfile === 'balanced',
-  'enabling Even volume after Music gets a real leveling profile');
+assert(presets.migrateConfig({ ...music, levelingEnabled: true }).levelingAmount > 0,
+  'enabling Even volume after Music really levels');
 assert(presets.applyScenario({ enabled: true, audioPath: 'element', global: true }, 'night').audioPath === 'element',
   'scenario keeps the user audio path');
 assert(presets.applyScenario({ enabled: true, global: true }, 'night').enabled === true &&
   presets.applyScenario({ enabled: true, global: true }, 'night').global === true, 'scenario keeps power + scope');
 assert(presets.migrateConfig({ audioPath: 'auto' }).audioPath === 'capture', 'removed Auto path migrates to capture');
-assert(presets.migrateConfig({ limiterStrength: 'custom', limiterRelease: 14 }).limiterStrength === 'soft',
-  'legacy custom release maps to nearest preset');
+{
+  const own = presets.migrateConfig({ limiterStrength: 'custom', limiterRelease: 14 });
+  assert(own.limiterStrength === 'custom' && own.limiterRelease === 14, "the user's own recovery speed is kept");
+}
 assert(presets.migrateConfig({ limiterStrength: 'strong', limiterRelease: 30 }).limiterRelease === 4,
-  'release always follows the preset');
+  'a named recovery speed wins over the number');
+{
+  // What 1.6.1 stored for Night, and for a custom setup based on Social.
+  const { loudnessMargin, levelingAmount, levelingBoost } = presets.SCENARIO_PRESETS.social;
+  const night = presets.migrateConfig({ scenario: 'night', levelingProfile: 'night', levelingEnabled: true });
+  assert(night.levelingAmount === presets.SCENARIO_PRESETS.night.levelingAmount && !('levelingProfile' in night),
+    'settings from 1.6.1 get the numbers of their scenario');
+  const custom = presets.migrateConfig({ scenario: 'custom', levelingProfile: 'social', levelingEnabled: true });
+  assert(custom.loudnessMargin === loudnessMargin && custom.levelingAmount === levelingAmount &&
+    custom.levelingBoost === levelingBoost, 'custom settings from 1.6.1 get the numbers of their old profile');
+  const tuned = presets.migrateConfig({ scenario: 'custom', loudnessMargin: 99, levelingAmount: -5, levelingBoost: '7' });
+  assert(tuned.loudnessMargin === 15 && tuned.levelingAmount === 0 && tuned.levelingBoost === presets.DEFAULT_CONFIG.levelingBoost,
+    'fine-tune numbers from files are clamped');
+}
 assert(presets.migrateConfig({ limitDB: 12 }).limitDB === 0, 'ceiling above 0 dBFS clamps to 0 (imported files)');
 assert(presets.migrateConfig({ limitDB: -200 }).limitDB === -60, 'ceiling below -60 dBFS clamps to -60');
 assert(presets.migrateConfig({ limitDB: null }).limitDB === presets.DEFAULT_CONFIG.limitDB &&
@@ -405,6 +420,11 @@ assert(afterCycle.scenario === 'balanced',`shortcut scenario cycle persists in g
   const level = await ask({ type: 'getCurrentDB', tabId: 3 });
   assert(level.db === -12, 'getCurrentDB returns the last level');
   assert(sandbox.__capture.isMetered(3), 'polling getCurrentDB leases metering');
+  await ask({ type: 'updateDB', db: null, gainDB: 0, source: 1 }, { tab: { id: 3 }, frameId: 0 });
+  assert((await ask({ type: 'getCurrentDB', tabId: 3 })).db === -12, 'a paused second player in the frame does not hide the one that plays');
+  assert(presets.limiterNodeOptions({ enabled: true }).channelCountMode === 'explicit' &&
+    presets.limiterNodeOptions({ enabled: true }).processorOptions.config.enabled === true,
+  'limiter nodes mix down to stereo before limiting and start with their config');
   const portMsgs = [];
   const port = {
     name: 'meter:4',
@@ -432,16 +452,6 @@ assert(afterCycle.scenario === 'balanced',`shortcut scenario cycle persists in g
   await gone.sandbox.__capture.captureStateReady;
   assert(gone.sandbox.__capture.activeCaptures.size === 0 && gone.offscreen.tabs.size === 0,
     'a capture of a tab that no longer exists is stopped');
-}
-
-// --- Safety net is really off when bypassed ---
-{
-  const node = () => ({ value: null });
-  const comp = { threshold: node(), knee: node(), ratio: node(), attack: node(), release: node() };
-  presets.applySafety(comp, false);
-  assert(comp.threshold.value === 0 && comp.ratio.value === 1, 'bypassed safety compressor is transparent');
-  presets.applySafety(comp, true);
-  assert(comp.threshold.value === presets.SAFETY_COMPRESSOR.threshold && comp.ratio.value === 20, 'live safety compressor limits');
 }
 
 // Popup ESM (stub DOM)

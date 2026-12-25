@@ -14,6 +14,7 @@
     "test:e2e:headed": "playwright test --project=chromium-extension --headed",
     "test:reports": "playwright test --project=chromium-extension tests/e2e/waveform-report.spec.mjs",
     "test:hq": "playwright test --project=hq-manual --headed",
+    "test:firefox": "node tests/firefox.mjs",
     "build": "node scripts/build.mjs",
     "build:firefox": "node scripts/build-firefox.mjs",
     "lint:firefox": "npx --yes web-ext@8 lint --source-dir dist/firefox",

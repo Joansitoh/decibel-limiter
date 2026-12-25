@@ -5,7 +5,8 @@
  * @module ContentScript
  */
 
-const { applyLeveling, applySafety, levelingProfileFor } = self.DLPresets;
+/** The part of the config the limiter worklet uses. */
+const SOUND_KEYS = ['enabled', 'limitDB', ...Object.keys(self.DLPresets.TUNE_RANGES), 'levelingEnabled'];
 
 /**
  * Gecko: createMediaElementSource() marks the element audio-captured and
@@ -45,7 +46,7 @@ class Limiter {
   /** Resolves true once the limiter worklet is loaded in #audioCtx, false if it can't be. */
   #workletReady = null;
   #failed = false;
-  /** @type {Set<{el: HTMLMediaElement, silent: boolean, limiter: AudioWorkletNode, leveling: DynamicsCompressorNode, makeup: GainNode, safety: DynamicsCompressorNode}>} */
+  /** @type {Set<{el: HTMLMediaElement, silent: boolean, limiter: AudioWorkletNode, id: number}>} */
   #graphs = new Set();
   /** Elements claimed for wiring. MediaElementSource can't be undone, so this only grows. */
   #processed = new WeakSet();
@@ -59,13 +60,7 @@ class Limiter {
   #drmElements = new Set();
   /** Any `encrypted` seen on this page: elements without MediaKeys may get them later. */
   #emePage = false;
-  #config = {
-    enabled: false,
-    limitDB: -20,
-    limiterStrength: 'normal',
-    levelingEnabled: false,
-    levelingProfile: null
-  };
+  #config = { enabled: false };
   /** Runtime: this tab is being captured, so element graphs stay transparent. */
   #captureActive = false;
   /** Runtime: the capture has heard nothing but digital silence for a while. */
@@ -107,17 +102,10 @@ class Limiter {
 
   /** @returns {Promise<void>} settles when elements wired by this update are in the graph */
   updateConfig(config) {
-    const {
-      enabled, limitDB, limiterStrength, limiterRelease,
-      captureActive, captureSilent, levelingEnabled, levelingProfile, metering
-    } = config;
+    const { captureActive, captureSilent, metering } = config;
 
-    if (typeof enabled === 'boolean') this.#config.enabled = enabled;
-    if (typeof limitDB === 'number') this.#config.limitDB = limitDB;
-    if (typeof limiterStrength === 'string') this.#config.limiterStrength = limiterStrength;
-    if (Number.isFinite(limiterRelease)) this.#config.limiterRelease = limiterRelease;
-    if (typeof levelingEnabled === 'boolean') this.#config.levelingEnabled = levelingEnabled;
-    if (levelingProfile !== undefined) this.#config.levelingProfile = levelingProfile;
+    // Values come from the worker, already normalized by migrateConfig().
+    for (const key of SOUND_KEYS) if (config[key] !== undefined) this.#config[key] = config[key];
     if (typeof captureActive === 'boolean') this.#captureActive = captureActive;
     if (typeof captureSilent === 'boolean') this.#captureSilent = captureSilent;
     if (typeof metering === 'boolean') this.#metering = metering;
@@ -137,18 +125,17 @@ class Limiter {
   }
 
   /**
-   * Live: limiter on, leveling per profile, safety net on. Otherwise every node is transparent:
-   * protection off, or this tab captured by Best quality (never limit twice).
+   * Live: limiting. Otherwise the worklet passes the sound through untouched: protection off, or
+   * this tab captured by Best quality (never limit twice).
    * ponytail: MediaElementSource can't be undone, so bypassed graphs stay wired until reload.
    */
-  #applyGraph(g) {
+  #workletConfig() {
     const live = this.#config.enabled && !this.#captureActive;
-    g.limiter.port.postMessage({
-      type: 'config',
-      config: { ...this.#config, enabled: live, meter: live && this.#metering, watchSilence: live }
-    });
-    applyLeveling(g.leveling, g.makeup, live ? levelingProfileFor(this.#config) : null);
-    applySafety(g.safety, live);
+    return { ...this.#config, enabled: live, meter: live && this.#metering, watchSilence: live };
+  }
+
+  #applyGraph(g) {
+    g.limiter.port.postMessage({ type: 'config', config: this.#workletConfig() });
   }
 
   /**
@@ -308,22 +295,17 @@ class Limiter {
     try {
       // Every node first, the MediaElementSource last: once it exists the element only plays
       // through this graph, so nothing that can still throw may come after it.
-      const limiter = new AudioWorkletNode(ctx, 'limiter-processor');
-      const leveling = ctx.createDynamicsCompressor();
-      const makeup = ctx.createGain();
-      const safety = ctx.createDynamicsCompressor();
-      const source = ctx.createMediaElementSource(el);
-
-      // source → leveling → makeup → lookahead limiter → safety → dest
-      source.connect(leveling).connect(makeup).connect(limiter).connect(safety).connect(ctx.destination);
-      const graph = { el, limiter, leveling, makeup, safety, silent: false };
+      const limiter = new AudioWorkletNode(ctx, 'limiter-processor',
+        self.DLPresets.limiterNodeOptions(this.#workletConfig()));
+      ctx.createMediaElementSource(el).connect(limiter).connect(ctx.destination);
+      // id: a page often has several players, and each one meters on its own.
+      const graph = { el, limiter, silent: false, id: this.#graphs.size };
       limiter.port.onmessage = ({ data }) => {
-        if (typeof data.silent !== 'boolean') return this.#handleMeter(data);
+        if (typeof data.silent !== 'boolean') return this.#handleMeter(data, graph.id);
         graph.silent = data.silent;
         this.#checkReachability();
       };
       this.#graphs.add(graph);
-      this.#applyGraph(graph);
       this.#unwatchElement(el);
     } catch (_) {
       // The page already routes this element through its own MediaElementSource: leave it alone.
@@ -413,12 +395,14 @@ class Limiter {
     safe(() => this.#observer.observe(root, { childList: true, subtree: true }));
   }
 
-  #handleMeter({ db, gain }) {
+  #handleMeter({ db, inDb, gain }, source) {
     if (!this.#metering || !this.#live) return;
     if (!extensionAlive()) return this.#orphan();
     chrome.runtime.sendMessage({
       type: 'updateDB',
+      source,
       db: Number.isFinite(db) ? db : null, // messages are JSON: silence travels as null
+      inDb: Number.isFinite(inDb) ? inDb : null,
       gainDB: gain > 0 ? 20 * Math.log10(gain) : 0
     }).then(resp => {
       // The service worker says nobody is looking any more (lease expired while it slept).
