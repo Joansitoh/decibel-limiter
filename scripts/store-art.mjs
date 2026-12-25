@@ -1,49 +1,40 @@
 /**
  * Chrome Web Store artwork: writes img/store/*.svg and renders *.png at the exact store sizes
  * (screenshots 1280×800, small promo 440×280, marquee 1400×560) and the README banner using the extension's fonts.
+ * The popups in them are captures of the real one (see capturePopup), so they can't drift from it.
  * Run: node scripts/store-art.mjs
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from '@playwright/test';
+import '../extension/js/presets.js';
+import '../extension/js/limiter-processor.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'img', 'store');
 const fontsDir = path.join(root, 'extension', 'fonts');
 const ICON = `data:image/png;base64,${fs.readFileSync(path.join(root, 'extension', 'icons', 'icon128.png')).toString('base64')}`;
 
-// ——— Design tokens (mirror extension/popup.css) ———
-const THEMES = {
-  dark: {
-    bg: '#111217', surface: '#181b1f', surface2: '#22252b', tube: '#0b0c0e',
-    ink: '#ccccdc', ink2: 'rgba(204,204,220,0.75)', ink3: 'rgba(204,204,220,0.55)',
-    line: 'rgba(204,204,220,0.12)', lineStrong: 'rgba(204,204,220,0.22)',
-    accent: '#ff780a', accentInk: '#ffb375', accentSoft: 'rgba(255,120,10,0.16)', onAccent: '#111217'
-  },
-  light: {
-    bg: '#f4f5f5', surface: '#ffffff', surface2: '#e9edf2', tube: '#dce1e8',
-    ink: '#1f2428', ink2: '#52565c', ink3: '#6e737a',
-    line: 'rgba(31,36,40,0.10)', lineStrong: 'rgba(31,36,40,0.18)',
-    accent: '#ed5700', accentInk: '#c24600', accentSoft: 'rgba(237,87,0,0.14)', onAccent: '#ffffff'
-  }
+// ——— Colors of the scenes around the popup ———
+const D = {
+  surface: '#181b1f', surface2: '#22252b',
+  ink: '#ccccdc', ink2: 'rgba(204,204,220,0.75)', ink3: 'rgba(204,204,220,0.55)',
+  line: 'rgba(204,204,220,0.12)', lineStrong: 'rgba(204,204,220,0.22)',
+  accent: '#ff780a', accentInk: '#ffb375', accentSoft: 'rgba(255,120,10,0.16)'
 };
-const D = THEMES.dark;
 const HEAD = '#f3f4f8'; // marketing headline ink (a touch brighter than UI ink)
 const SANS = "Outfit, 'Segoe UI', system-ui, sans-serif";
 const MONO = "'JetBrains Mono', Consolas, monospace";
-const minus = n => String(n).replace('-', '−');
 
-// Icon paths from popup.html (24×24 grid)
+// 24×24 grid
 const ICONS = {
   moon: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M19 14.5A7.5 7.5 0 1 1 9.5 5 6 6 0 0 0 19 14.5z"/>',
   balance: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M12 4v16M5 9h14M7 9l-2 7h6L9 9m6 0-2 7h6l-2-7"/>',
   social: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M8 10h.01M12 10h.01M16 10h.01M5 18v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1"/><circle cx="12" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.75"/>',
   music: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.75"/><circle cx="17" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.75"/>',
-  gear: '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.75"/><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M12 3.5v2.2M12 18.3v2.2M4.8 7.2l1.9 1.1M17.3 15.7l1.9 1.1M3.5 12h2.2M18.3 12h2.2M4.8 16.8l1.9-1.1M17.3 8.3l1.9-1.1"/>',
   hq: '<rect x="3.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M8 10v4M8 12h2a1 1 0 0 0 0-2H8m6 4V10h1.2a1.2 1.2 0 1 1 0 2.4H14"/>',
   fs: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
-  info: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.75"/><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" d="M12 11v5M12 8h.01"/>',
   check: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/>',
   globe: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.75"/><path fill="none" stroke="currentColor" stroke-width="1.75" d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/>',
   bolt: '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z"/>'
@@ -115,103 +106,91 @@ function bars(x, cy, width, half, amps, { color, ceiling = null, clamp = false, 
   return out + '</g>';
 }
 
-// ——— Popup mock (380×560, mirrors popup.html layout) ———
 const SCEN = {
-  night: { name: 'Night', icon: 'moon', meta: 'Even · −26' },
-  balanced: { name: 'Balanced', icon: 'balance', meta: 'Even · −20' },
-  social: { name: 'Social', icon: 'social', meta: 'Strong even · −30' },
-  music: { name: 'Music', icon: 'music', meta: 'Peaks only · −12' }
+  night: { name: 'Night', icon: 'moon' },
+  balanced: { name: 'Balanced', icon: 'balance' },
+  social: { name: 'Social', icon: 'social' },
+  music: { name: 'Music', icon: 'music' }
 };
 
-function popup({
-  id, x, y, scale = 1, theme = 'dark', level = -27, reduction = 4.2, ceiling = -20,
-  status = 'Even volume · Best quality', scenario = 'balanced', even = true,
-  site = 'youtube.com', path = 'Best quality', pathIcon = 'hq', on = true
-}) {
-  const T = THEMES[theme];
-  const fy = db => 78 + (-db / 60) * 439;
-  const cy = fy(ceiling);
-  const ly = fy(level);
-  const pathW = path.length * 6.1 + 37;
-  const switchOn = (sx, sy, active, w = 44, h = 26) => `
-    <rect x="${sx}" y="${sy}" width="${w}" height="${h}" rx="${h / 2}" fill="${active ? T.accent : T.surface2}"/>
-    <circle cx="${active ? sx + w - h / 2 : sx + h / 2}" cy="${sy + h / 2}" r="${h / 2 - 3}" fill="${active ? T.onAccent : T.ink3}"/>`;
-  const scenRows = Object.keys(SCEN).map((k, i) => {
-    const ry = 384 + i * 36;
-    const sel = k === scenario;
-    return `${sel ? `<rect x="144" y="${ry}" width="210" height="34" rx="8" fill="${T.accentSoft}"/>` : ''}
-      ${icon(SCEN[k].icon, 154, ry + 8, 18, sel ? T.accentInk : T.ink2)}
-      ${text(181, ry + 22, SCEN[k].name, { size: 13.5, weight: sel ? 650 : 550, fill: sel ? T.accentInk : T.ink })}
-      ${text(343, ry + 21, minus(SCEN[k].meta), { size: 10, font: MONO, fill: sel ? T.accentInk : T.ink3, anchor: 'end' })}`;
-  }).join('');
-  const ticks = [0, -20, -40, -60].map(db => text(38, fy(db) + 3.5, minus(db), { size: 9.5, font: MONO, fill: T.ink3, anchor: 'end' })).join('') +
-    [-10, -30, -50].map(db => `<rect x="34" y="${fy(db)}" width="4" height="1" fill="${T.ink3}"/>`).join('');
+// ——— The real popup ———
+const { applyScenario } = globalThis.DLPresets;
+const { LookaheadLimiter, resolveLimiterParams } = globalThis.DLLimiterProcessor;
 
-  return `
-  <g transform="translate(${x} ${y}) scale(${scale})">
-    <defs>
-      <clipPath id="${id}-frame"><rect width="380" height="600" rx="18"/></clipPath>
-      <clipPath id="${id}-tube"><rect x="52" y="78" width="32" height="439" rx="16"/></clipPath>
-      <pattern id="${id}-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <rect width="8" height="8" fill="${T.accentSoft}"/><rect width="3" height="8" fill="${T.accent}" opacity="0.28"/>
-      </pattern>
-      <linearGradient id="${id}-fill" x1="0" y1="1" x2="0" y2="0">
-        <stop stop-color="${T.accent}"/><stop offset="1" stop-color="${theme === 'dark' ? '#ff9830' : '#ff7a1f'}"/>
-      </linearGradient>
-    </defs>
-    <rect width="380" height="600" rx="18" fill="${T.bg}" filter="url(#shadow)"/>
-    <g clip-path="url(#${id}-frame)">
-      <rect width="380" height="600" fill="${T.bg}"/>
-      <image href="${ICON}" x="16" y="15" width="30" height="30"/>
-      ${text(56, 29, 'Decibel Limiter', { size: 15, weight: 650, fill: T.ink })}
-      ${site ? `${text(56, 45, site, { size: 11.5, fill: T.ink2 })}
-        <rect x="${58 + site.length * 6.1}" y="34" width="44" height="15" rx="7.5" fill="${T.accentSoft}"/>
-        ${text(80 + site.length * 6.1, 45, 'Saved', { size: 9.5, weight: 600, fill: T.accentInk, anchor: 'middle' })}` : ''}
-      ${icon('gear', 337, 21, 18, T.ink2)}
-
-      ${ticks}
-      <rect x="52" y="78" width="32" height="439" rx="16" fill="${T.tube}" stroke="${T.line}"/>
-      <g clip-path="url(#${id}-tube)">
-        <rect x="52" y="78" width="32" height="${cy - 78}" fill="url(#${id}-hatch)"/>
-        ${on ? `<rect x="52" y="${ly}" width="32" height="${517 - ly}" fill="url(#${id}-fill)"/>` : ''}
-      </g>
-      <rect x="40" y="${cy - 1}" width="56" height="2.5" rx="1" fill="${T.accent}"/>
-      <rect x="72" y="${cy - 14}" width="56" height="28" rx="8" fill="${T.accent}" filter="url(#glow)"/>
-      ${text(100, cy + 5, minus(ceiling), { size: 13, weight: 650, font: MONO, fill: T.onAccent, anchor: 'middle' })}
-
-      ${text(144, 74, esc(status), { size: 11.5, weight: 600, fill: on ? T.accentInk : T.ink2 })}
-      <rect x="144" y="102" width="210" height="38" rx="10" fill="${on ? T.accentSoft : T.surface}" stroke="${on ? T.accent : T.line}" stroke-opacity="${on ? 0.55 : 1}"/>
-      ${text(157, 126, on ? 'Protection on' : 'Protection off', { size: 13, weight: 650, fill: T.ink })}
-      ${switchOn(303, 110, on, 40, 22)}
-
-      ${text(144, 166, 'Current level', { size: 11.5, fill: T.ink3 })}
-      ${text(144, 206, on ? minus(level) : '−∞', { size: 36, weight: 700, font: MONO, fill: T.ink })}
-      ${text(on ? 214 : 192, 206, 'dBFS', { size: 11.5, fill: T.ink3 })}
-      ${on ? text(354, 166, `Reduction ${reduction.toFixed(1)} dB`, { size: 11, font: MONO, fill: T.ink2, anchor: 'end' }) : ''}
-      <rect x="144" y="225" width="210" height="1" fill="${T.line}"/>
-
-      ${text(144, 252, 'Ceiling', { size: 14, weight: 650, fill: T.ink })}
-      ${text(354, 252, `${minus(ceiling)} dBFS`, { size: 13, weight: 600, font: MONO, fill: T.accentInk, anchor: 'end' })}
-      ${text(144, 270, even ? 'Peaks are stopped; quiet and loud parts' : 'Peaks above this are stopped', { size: 11, fill: T.ink3 })}
-      ${even ? text(144, 286, 'are also evened out', { size: 11, fill: T.ink3 }) : ''}
-      <rect x="144" y="305" width="210" height="1" fill="${T.line}"/>
-
-      ${text(144, 337, 'Even volume', { size: 14, weight: 650, fill: T.ink })}
-      ${icon('info', 226, 326, 12, T.ink3)}
-      ${switchOn(310, 319, even)}
-
-      ${text(144, 375, 'Scenario', { size: 13.5, weight: 650, fill: T.ink })}
-      ${scenRows}
-
-      <rect x="16" y="545" width="348" height="1" fill="${T.line}"/>
-      <rect x="16" y="556" width="${pathW}" height="32" rx="16" fill="${T.accentSoft}"/>
-      ${icon(pathIcon, 26, 564, 16, T.accentInk)}
-      ${text(49, 576.5, path, { size: 12.5, weight: 600, fill: T.accentInk })}
-      ${icon('info', pathW + 28, 564.5, 15, T.ink3)}
-    </g>
-    <rect width="380" height="600" rx="18" fill="none" stroke="${T.lineStrong}"/>
-  </g>`;
+/** Meter messages for 12 s of talk with sudden loud parts, run through the real limiter. */
+function meterLevels(config, seed) {
+  const rate = 48000;
+  const limiter = new LookaheadLimiter();
+  const params = resolveLimiterParams(config, rate);
+  const r = rng(seed);
+  const loud = [[3.2, 4.1], [5.9, 6.3], [8.0, 9.1]];
+  const block = [new Float32Array(128)];
+  const levels = [];
+  let inPeak = 0;
+  let outPeak = 0;
+  for (let b = 1; b <= (12 * rate) / 128; b++) {
+    const t = (b * 128) / rate;
+    const isLoud = loud.some(([from, to]) => t >= from && t < to);
+    const db = (isLoud ? -5 : -27) + 3.5 * Math.sin(t * 21) * Math.sin(t * 5.3);
+    for (let i = 0; i < 128; i++) block[0][i] = (r() * 2 - 1) * 10 ** (db / 20);
+    for (const x of block[0]) inPeak = Math.max(inPeak, Math.abs(x));
+    const out = limiter.process(block, params);
+    for (const x of out?.[0] ?? []) outPeak = Math.max(outPeak, Math.abs(x));
+    if (b % 9) continue; // about 25 ms, like the worklet
+    levels.push({ db: 20 * Math.log10(outPeak || 1e-6), inDb: 20 * Math.log10(inPeak), gainDB: 20 * Math.log10(limiter.lastAppliedGain) });
+    inPeak = outPeak = 0;
+  }
+  return levels;
 }
+
+const extension = path.join(root, 'extension');
+const context = await chromium.launchPersistentContext('', {
+  channel: 'chromium', headless: true, locale: 'en-US', deviceScaleFactor: 2,
+  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--lang=en-US']
+});
+const extensionId = (context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')).url().split('/')[2];
+const WHATS_NEW_VERSION = /WHATS_NEW_VERSION = '(.+?)'/.exec(fs.readFileSync(path.join(extension, 'js/popup/ui.js'), 'utf8'))[1];
+
+/** Opens the extension's popup.html with a sample site instead of a live tab. Returns a PNG data URL. */
+async function capturePopup({ theme = 'dark', scenario = 'balanced', site, path: audioPath = 'capture', view = 'home' }) {
+  const config = applyScenario({ enabled: true, audioPath }, scenario);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 380, height: 600 });
+  await page.clock.install();
+  await page.addInitScript(({ theme, site, state, levels }) => {
+    localStorage.setItem('dl_theme', theme);
+    chrome.tabs.query = async () => [{ id: 1, url: `https://${site}/` }];
+    chrome.storage.local.get = async () => ({ seenWhatsNew: state.whatsNew });
+    const reply = msg => (msg.type === 'getReviewState' ? { seen: true } : msg.type === 'getCurrentDB' ? null : state);
+    chrome.runtime.sendMessage = async (msg, done) => (done ? done(reply(msg)) : reply(msg));
+    chrome.runtime.connect = () => ({
+      onDisconnect: { addListener() {} },
+      onMessage: { addListener: listener => { let i = 0; setInterval(() => listener(levels[i++ % levels.length]), 25); } }
+    });
+  }, {
+    theme, site, levels: meterLevels(config, 7),
+    state: { ...config, host: site, domainSaved: true, captureActive: audioPath === 'capture', pageReached: true, whatsNew: WHATS_NEW_VERSION }
+  });
+  page.on('pageerror', err => { throw err; });
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.clock.runFor(11500); // fills the graph
+  if (view === 'settings') {
+    await page.click('#tuneButton');
+    await page.clock.runFor(1000);
+  }
+  const png = await page.screenshot();
+  await page.close();
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+const popup = ({ id, x, y, scale = 1, png }) => `
+  <g transform="translate(${x} ${y}) scale(${scale})">
+    <clipPath id="${id}"><rect width="380" height="600" rx="18"/></clipPath>
+    <rect width="380" height="600" rx="18" fill="#141517" filter="url(#shadow)"/>
+    <image href="${png}" width="380" height="600" clip-path="url(#${id})"/>
+    <rect width="380" height="600" rx="18" fill="none" stroke="${D.lineStrong}"/>
+  </g>`;
 
 // ——— Shared scene chrome ———
 function canvas(w, h, body, { glow = [0.78, 0.42], title, desc }) {
@@ -228,7 +207,6 @@ function canvas(w, h, body, { glow = [0.78, 0.42], title, desc }) {
     </radialGradient>
     <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.2" fill="#ccccdc" opacity="0.07"/></pattern>
     <filter id="shadow" x="-30%" y="-20%" width="160%" height="150%"><feDropShadow dx="0" dy="24" stdDeviation="26" flood-color="#000" flood-opacity="0.55"/></filter>
-    <filter id="glow" x="-50%" y="-80%" width="200%" height="260%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#ff780a" flood-opacity="0.45"/></filter>
     <linearGradient id="orange" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#ff6a00"/><stop offset="1" stop-color="#ffa040"/></linearGradient>
     <linearGradient id="fadeGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff" stop-opacity="0"/><stop offset="0.3" stop-color="#fff"/></linearGradient>
     <mask id="fadeIn" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#fadeGrad)"/></mask>
@@ -256,11 +234,11 @@ function pill(x, y, label, iconName) {
 const pillWidth = (label, iconName) => label.length * 8.4 + (iconName ? 58 : 36);
 
 // ——— Scenes ———
-function hero() {
+async function hero() {
   const amps = envelope(110, 7, [[0.22, 0.95], [0.55, 1], [0.82, 0.9]]);
   let chips = '';
   let cx = 96;
-  for (const [label, ic] of [['~10 ms lookahead', 'bolt'], ['Remembers each site', 'globe'], ['Any site, any tab', 'check']]) {
+  for (const [label, ic] of [['21 ms lookahead', 'bolt'], ['Remembers each site', 'globe'], ['Any site, any tab', 'check']]) {
     chips += pill(cx, 572, label, ic);
     cx += pillWidth(label, ic) + 12;
   }
@@ -273,7 +251,7 @@ function hero() {
     ${text(96, 480, 'Loud ads, jump scares and sudden peaks are', { size: 24, fill: D.ink2 })}
     ${text(96, 514, 'stopped before they reach your ears.', { size: 24, fill: D.ink2 })}
     ${chips}
-    ${popup({ id: 'p1', x: 790, y: 76, scale: 1.08 })}
+    ${popup({ id: 'p1', x: 790, y: 76, scale: 1.08, png: await capturePopup({ site: 'youtube.com' }) })}
   `, {
     glow: [0.78, 0.5],
     title: 'Decibel Limiter — Never hear the spike',
@@ -297,7 +275,7 @@ function protection() {
   return canvas(1280, 800, `
     ${eyebrow(96, 112, 'LOOKAHEAD LIMITER')}
     ${text(92, 178, 'Peaks are cut before you hear them.', { size: 54, weight: 700, fill: HEAD })}
-    ${text(96, 224, 'Audio is held for ~10 ms, so the volume is already down when the loud part arrives —', { size: 21, fill: D.ink2 })}
+    ${text(96, 224, 'Audio is held for 21 ms, so the volume is already down when the loud part arrives —', { size: 21, fill: D.ink2 })}
     ${text(96, 254, 'no blast first, then a late duck.', { size: 21, fill: D.ink2 })}
 
     ${panel(300, 'Without', 'Ads, explosions, a sudden scream', `
@@ -324,7 +302,7 @@ function scenarios() {
     { k: 'night', ceiling: '−26', mode: 'Even volume', lines: ['Quiet house, late shows.', 'Dialogue up, explosions', 'down.'] },
     { k: 'balanced', ceiling: '−20', mode: 'Even volume', lines: ['Everyday browsing,', 'videos and streams.', 'The default.'] },
     { k: 'social', ceiling: '−30', mode: 'Strong even', lines: ['Reels, shorts and feeds', 'where every clip has a', 'different loudness.'] },
-    { k: 'music', ceiling: '−12', mode: 'Peaks only', lines: ['Keeps the dynamics of', 'music — only the real', 'spikes are caught.'] }
+    { k: 'music', ceiling: '−12', mode: 'Limits only', lines: ['Keeps the dynamics of', 'music. Only what gets', 'too loud is held back.'] }
   ];
   const cardW = 256;
   const body = cards.map((c, i) => {
@@ -337,8 +315,8 @@ function scenarios() {
       ${sel ? `<rect x="${x + cardW - 100}" y="362" width="76" height="28" rx="14" fill="#ff780a"/>${text(x + cardW - 62, 381, 'Default', { size: 13, weight: 650, fill: '#111217', anchor: 'middle' })}` : ''}
       ${text(x + 28, 452, SCEN[c.k].name, { size: 30, weight: 700, fill: HEAD })}
       ${text(x + 28, 494, `${c.ceiling} dBFS`, { size: 22, weight: 650, font: MONO, fill: sel ? D.accentInk : D.ink })}
-      <rect x="${x + 28}" y="510" width="${c.mode.length * 7.6 + 24}" height="26" rx="13" fill="${c.mode === 'Peaks only' ? D.surface2 : D.accentSoft}"/>
-      ${text(x + 40, 528, c.mode, { size: 13, weight: 600, fill: c.mode === 'Peaks only' ? D.ink2 : D.accentInk })}
+      <rect x="${x + 28}" y="510" width="${c.mode.length * 7.6 + 24}" height="26" rx="13" fill="${c.mode === 'Limits only' ? D.surface2 : D.accentSoft}"/>
+      ${text(x + 40, 528, c.mode, { size: 13, weight: 600, fill: c.mode === 'Limits only' ? D.ink2 : D.accentInk })}
       ${c.lines.map((l, j) => text(x + 28, 572 + j * 22, l, { size: 16, fill: D.ink2 })).join('')}`;
   }).join('');
   const key = (x, y, k) => `<rect x="${x}" y="${y}" width="${k.length * 10 + 22}" height="32" rx="7" fill="${D.surface2}" stroke="${D.lineStrong}"/>${text(x + 11, y + 21, k, { size: 14, weight: 600, font: MONO, fill: D.ink })}`;
@@ -346,7 +324,7 @@ function scenarios() {
     ${eyebrow(96, 112, 'SCENARIOS')}
     ${text(92, 178, 'One tap for every moment.', { size: 54, weight: 700, fill: HEAD })}
     ${text(96, 224, 'Each scenario sets the ceiling, recovery and volume evening for you.', { size: 21, fill: D.ink2 })}
-    ${text(96, 254, 'Drag the ceiling any time to make it your own.', { size: 21, fill: D.ink2 })}
+    ${text(96, 254, 'Drag the ceiling or open Fine-tune to make it your own.', { size: 21, fill: D.ink2 })}
     ${body}
     ${text(96, 712, 'Cycle scenarios from anywhere:', { size: 17, fill: D.ink3 })}
     ${key(352, 690, 'Alt')}${text(414, 712, '+', { size: 17, fill: D.ink3 })}${key(432, 690, 'Shift')}${text(514, 712, '+', { size: 17, fill: D.ink3 })}${key(532, 690, 'S')}
@@ -381,7 +359,7 @@ function quality() {
       ['Captures the whole tab, games and web audio too,', 'in fullscreen and on several tabs at once.'], true)}
     ${card(476, 'fs', 'Fullscreen-friendly', '',
       ['Works only on the page’s video and audio', 'players, without capturing the tab.'], false)}
-    ${text(96, 712, 'Switch any time from the chip at the bottom of the popup.', { size: 17, fill: D.ink3 })}
+    ${text(96, 712, 'Switch any time in Settings, under Audio path.', { size: 17, fill: D.ink3 })}
 
     ${text(712, 306, 'Remembered per site', { size: 20, weight: 650, fill: HEAD })}
     ${site(326, 'youtube.com', 'balanced', '−20')}
@@ -399,22 +377,22 @@ function quality() {
   });
 }
 
-function themes() {
+async function themes() {
   return canvas(1280, 800, `
-    ${eyebrow(96, 112, 'DESIGNED TO STAY OUT OF THE WAY')}
-    ${text(92, 178, 'Light or dark.', { size: 54, weight: 700, fill: HEAD })}
-    ${text(92, 240, 'Clear either way.', { size: 54, weight: 700, fill: 'url(#orange)' })}
-    ${text(96, 300, 'Drag the ceiling, watch the live', { size: 21, fill: D.ink2 })}
-    ${text(96, 330, 'level and see exactly how much', { size: 21, fill: D.ink2 })}
-    ${text(96, 360, 'is being cut — at a glance.', { size: 21, fill: D.ink2 })}
-    ${[['Follows your system theme', 'check'], ['Keyboard accessible', 'check'], ['English and Spanish', 'globe']].map(([l, ic], i) => `
+    ${eyebrow(96, 112, 'FINE-TUNE')}
+    ${text(92, 178, 'Simple by default.', { size: 48, weight: 700, fill: HEAD })}
+    ${text(92, 236, 'Yours if you want.', { size: 48, weight: 700, fill: 'url(#orange)' })}
+    ${text(96, 296, 'See what the page plays and what', { size: 21, fill: D.ink2 })}
+    ${text(96, 326, 'you hear, live. Then adjust how', { size: 21, fill: D.ink2 })}
+    ${text(96, 356, 'loud parts are held back.', { size: 21, fill: D.ink2 })}
+    ${[['Loud passages and recovery', 'check'], ['Even volume strength', 'check'], ['Light and dark theme', 'check'], ['English and Spanish', 'globe']].map(([l, ic], i) => `
       ${icon(ic, 96, 414 + i * 46, 24, D.accent)}${text(134, 432 + i * 46, l, { size: 19, fill: D.ink })}`).join('')}
-    ${popup({ id: 'pl', x: 540, y: 100, scale: 0.92, theme: 'light', level: -31, reduction: 2.6, ceiling: -26, scenario: 'night', status: 'Even volume · Best quality', site: 'twitch.tv' })}
-    ${popup({ id: 'pd', x: 878, y: 176, scale: 0.92, theme: 'dark', level: -18, reduction: 0.0, ceiling: -12, scenario: 'music', even: false, status: 'Peaks only · Fullscreen-friendly', site: 'open.spotify.com', path: 'Fullscreen-friendly', pathIcon: 'fs' })}
+    ${popup({ id: 'pl', x: 516, y: 100, scale: 0.92, png: await capturePopup({ theme: 'light', scenario: 'night', site: 'twitch.tv' }) })}
+    ${popup({ id: 'pd', x: 884, y: 148, scale: 0.92, png: await capturePopup({ site: 'youtube.com', view: 'settings' }) })}
   `, {
     glow: [0.75, 0.55],
-    title: 'Light or dark. Clear either way.',
-    desc: 'The Decibel Limiter popup in light theme (Night scenario) and dark theme (Music scenario).'
+    title: 'Simple by default. Yours if you want.',
+    desc: 'The Decibel Limiter popup in light theme (Night scenario) next to the Fine-tune sliders in dark theme.'
   });
 }
 
@@ -438,7 +416,7 @@ function promoSmall() {
   });
 }
 
-function marquee() {
+async function marquee() {
   const amps = envelope(110, 21, [[0.24, 0.96], [0.5, 1], [0.78, 0.9]]);
   return canvas(1400, 560, `
     ${backdropWave(540, 300, 860, 170, amps, 0.42, 3)}
@@ -447,7 +425,7 @@ function marquee() {
     ${text(92, 352, 'the spike.', { size: 82, weight: 700, fill: 'url(#orange)' })}
     ${text(96, 414, 'Lookahead volume limiter for every tab.', { size: 26, fill: D.ink2 })}
     ${text(96, 452, 'Peaks are stopped before they reach your ears.', { size: 26, fill: D.ink2 })}
-    ${popup({ id: 'pm', x: 942, y: 34, scale: 0.82 })}
+    ${popup({ id: 'pm', x: 942, y: 34, scale: 0.82, png: await capturePopup({ site: 'youtube.com' }) })}
   `, {
     glow: [0.75, 0.5],
     title: 'Decibel Limiter — Never hear the spike',
@@ -504,7 +482,7 @@ const page = await browser.newPage({ deviceScaleFactor: 1 });
 // `node scripts/store-art.mjs readme-banner-1600x480` renders only the named images.
 const only = process.argv.slice(2);
 for (const [name, [build, w, h]] of Object.entries(ART).filter(([n]) => !only.length || only.includes(n))) {
-  const svg = build();
+  const svg = await build();
   fs.writeFileSync(path.join(outDir, `${name}.svg`), svg);
   await page.setViewportSize({ width: w, height: h });
   // Relative font URLs don't resolve in setContent — swap in embedded fonts for rendering.
@@ -514,4 +492,5 @@ for (const [name, [build, w, h]] of Object.entries(ART).filter(([n]) => !only.le
   await page.screenshot({ path: path.join(outDir, `${name}.png`), clip: { x: 0, y: 0, width: w, height: h }, omitBackground: false });
   console.log(`${name}: ${w}×${h}`);
 }
+await context.close();
 await browser.close();

@@ -55,7 +55,7 @@ elsewhere; say you couldn't.
 - **Nothing after the limiter.** No audio node may follow the worklet: a native `DynamicsCompressor` adds makeup gain
   and breaks the ceiling.
 - **Keep the mirrors in sync.** `TUNE_RANGES` in `presets.js` and the sliders' `min`/`max` in `popup.html`. The store
-  art mirrors the popup's layout, tokens and icons.
+  art captures the real popup: run `npm run store-art` when its look changes.
 - **Don't answer messages you don't own.** `onMessage` listeners return nothing for unknown types. Only the owner
   returns `true` / calls `sendResponse`. The popup never answers.
 - **Validate at the trust boundary.** Messages, storage and imported files go through `migrateConfig()` (and
