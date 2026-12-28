@@ -16,8 +16,16 @@
 ## Why
 
 Most volume extensions react *after* a sound gets loud, so you still hear the first instant of every spike.
-Decibel Limiter delays the audio by about 10 milliseconds, sees the peak coming, and has already turned it down
+Decibel Limiter delays the audio by about 21 milliseconds, sees the peak coming, and has already turned it down
 when it plays. Nothing gets through above the ceiling you set.
+
+<div align="center">
+
+<img src="img/readme/before-after.webp" alt="A quiet video is interrupted by a loud ad. With Decibel Limiter on, the same ad is turned down to the ceiling before it plays." width="100%">
+
+<sub>The video and the ad are made up. The popup is the real one, and the bars are the levels measured before and after the limiter.</sub>
+
+</div>
 
 Good for headphones, late nights, shared spaces, autoplaying ads, and anyone who'd rather not be startled.
 
@@ -37,9 +45,13 @@ Good for headphones, late nights, shared spaces, autoplaying ads, and anyone who
 
 <div align="center">
 
+<img src="img/readme/scenarios.webp" alt="Dragging the ceiling in the popup, then switching between Night, Social, Music and Balanced." width="100%">
+
+</div>
+
+<div align="center">
+
 ![The Decibel Limiter popup next to the headline](img/store/screenshot-1-hero.png)
-![Peaks are cut before you hear them](img/store/screenshot-2-protection.png)
-![One tap for every moment](img/store/screenshot-3-scenarios.png)
 ![Best quality, fullscreen included](img/store/screenshot-4-quality.png)
 
 </div>
